@@ -1,0 +1,27 @@
+---
+// Yellow marquee. The phrases are rendered twice so the loop is seamless.
+import { marqueePhrases } from '../data/marquee';
+
+const loop = [...marqueePhrases, ...marqueePhrases];
+---
+
+<div class="marquee" aria-hidden="true">
+  <div class="marquee-track">{loop.map((phrase) => <span>{phrase}</span>)}</div>
+</div>
+
+<script>
+  import { onFrame } from '../scripts/frame';
+
+  const track = document.querySelector<HTMLElement>('.marquee-track');
+
+  if (track) {
+    let x = 0;
+    onFrame(({ vel }) => {
+      // Constant drift that speeds up with scroll velocity; wraps after one copy of the phrases.
+      x -= 1 + Math.abs(vel) * 0.5;
+      const half = track.scrollWidth / 2;
+      if (-x > half) x += half;
+      track.style.transform = `translateX(${x}px)`;
+    });
+  }
+</script>

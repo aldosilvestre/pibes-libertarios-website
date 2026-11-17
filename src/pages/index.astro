@@ -1,0 +1,31 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Community from '../components/Community.astro';
+import Hero from '../components/Hero.astro';
+import Lion from '../components/Lion.astro';
+import Manifesto from '../components/Manifesto.astro';
+import Marquee from '../components/Marquee.astro';
+import Posts from '../components/Posts.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import Support from '../components/Support.astro';
+import Team from '../components/Team.astro';
+---
+
+<BaseLayout
+  title="Pibes Libertarios Salta — La batalla cultural"
+  description="Pibes salteños que estudian, debaten y crean contenido para ganar la batalla cultural por las ideas de la libertad. Sumate a la comunidad."
+>
+  <SiteHeader />
+  <main id="contenido">
+    <Hero />
+    <Marquee />
+    <Manifesto />
+    <Team />
+    <Posts />
+    <Lion />
+    <Community />
+    <Support />
+  </main>
+  <SiteFooter />
+</BaseLayout>

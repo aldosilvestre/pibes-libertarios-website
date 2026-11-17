@@ -1,0 +1,23 @@
+/* Yellow marquee (moved by script; speeds up with scroll velocity). */
+.marquee {
+  background: var(--yellow);
+  border-block: 2px solid var(--ink);
+  overflow: hidden;
+  padding: 18px 0;
+}
+.marquee-track {
+  display: flex;
+  gap: 44px;
+  width: max-content;
+  white-space: nowrap;
+  font-family: var(--brand);
+  font-size: 40px;
+  text-transform: uppercase;
+  letter-spacing: -.01em;
+}
+.marquee-track span::after { content: "★"; margin-left: 44px; }
+
+@media (max-width: 560px) {
+  .marquee { padding: 14px 0; }
+  .marquee-track { font-size: 28px; }
+}

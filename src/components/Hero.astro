@@ -1,0 +1,66 @@
+---
+// Hero: headline + black art panel (parallax PL logo, rotating star outline, snake line drawn on scroll).
+import plLogo from '../assets/brand/pl-logo.png';
+---
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <p class="tag">Salta · Argentina</p>
+    <h1 id="hero-title">No me pises: <span class="hl">la libertad</span> se defiende</h1>
+    <p>
+      Somos pibes salteños que estudian, debaten y crean contenido para ganar la batalla cultural por las ideas
+      de la libertad. Seguinos en nuestras redes y ayudanos difundiendo.
+    </p>
+    <div class="actions">
+      <a class="btn" href="#comunidad">Entrá a la comunidad</a>
+      <a class="btn y-btn" href="#batalla">¿Qué es la batalla cultural?</a>
+    </div>
+  </div>
+  <div class="hero-art dark">
+    <svg class="star" viewBox="0 0 100 100" aria-hidden="true">
+      <path
+        fill="none"
+        stroke="#FDF111"
+        stroke-opacity=".16"
+        stroke-width=".6"
+        d="M50 6 61 38 95 38 67 58 78 92 50 71 22 92 33 58 5 38 39 38Z"></path>
+    </svg>
+    <img
+      class="logo-big"
+      src={plLogo.src}
+      width={plLogo.width}
+      height={plLogo.height}
+      fetchpriority="high"
+      alt="Logo de Pibes Libertarios: monograma PL atravesado por una serpiente de cascabel"
+    />
+    <svg class="snake-draw" viewBox="0 0 700 140" aria-hidden="true" preserveAspectRatio="none">
+      <path
+        class="snake-path"
+        pathLength="1"
+        fill="none"
+        stroke="#FDF111"
+        stroke-width="6"
+        stroke-linecap="round"
+        d="M-10 110 C80 40 160 140 250 90 S420 30 500 90 S640 120 710 60"></path>
+    </svg>
+    <span class="stamp">Viva la libertad, carajo</span>
+  </div>
+</section>
+
+<script>
+  import { clamp, onFrame } from '../scripts/frame';
+
+  const art = document.querySelector<HTMLElement>('.hero-art');
+  const logo = art?.querySelector<HTMLElement>('.logo-big');
+  const star = art?.querySelector<SVGElement>('.star');
+
+  if (art && logo && star) {
+    onFrame(({ y, vh }) => {
+      const h = clamp(y / vh);
+      art.style.setProperty('--draw', String(1 - clamp(h * 1.4 + 0.15)));
+      logo.style.setProperty('--ly', `${y * -0.15}px`);
+      logo.style.setProperty('--ls', String(1 - h * 0.12));
+      star.style.setProperty('--rot', `${y * 0.08}deg`);
+    });
+  }
+</script>

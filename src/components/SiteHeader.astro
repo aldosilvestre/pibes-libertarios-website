@@ -1,0 +1,47 @@
+---
+// Sticky header: brand, main menu (dropdown at ≤900px) and "Sumate" CTA.
+import plLogo from '../assets/brand/pl-logo.png';
+import { menu } from '../data/navigation';
+---
+
+<header>
+  <nav aria-label="Principal">
+    <a class="brand" href="#">
+      <span class="logo-chip"><img src={plLogo.src} width={plLogo.width} height={plLogo.height} alt="" /></span>
+      Pibes Libertarios Salta
+    </a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-menu">Menú</button>
+    <ul class="menu" id="main-menu">
+      {menu.map((item) => (
+        <li><a href={item.href}>{item.label}</a></li>
+      ))}
+    </ul>
+    <a class="btn" href="#comunidad">Sumate</a>
+  </nav>
+</header>
+
+<script>
+  import { compact } from '../scripts/frame';
+
+  const toggle = document.querySelector<HTMLButtonElement>('.menu-toggle');
+  const menu = document.getElementById('main-menu');
+
+  if (toggle && menu) {
+    const isOpen = () => toggle.getAttribute('aria-expanded') === 'true';
+    const closeMenu = () => toggle.setAttribute('aria-expanded', 'false');
+
+    toggle.addEventListener('click', () => toggle.setAttribute('aria-expanded', String(!isOpen())));
+    // Picking a section closes the dropdown.
+    menu.addEventListener('click', (e) => {
+      if (e.target instanceof Element && e.target.closest('a')) closeMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && isOpen()) {
+        closeMenu();
+        toggle.focus();
+      }
+    });
+    // Leaving the compact layout resets the dropdown.
+    compact.addEventListener('change', closeMenu);
+  }
+</script>

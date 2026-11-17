@@ -1,0 +1,49 @@
+---
+// Decorative background art of a carousel card.
+import type { PostArt } from '../data/posts';
+import { withBase } from '../lib/url';
+
+interface Props {
+  art: PostArt;
+}
+
+const { art } = Astro.props;
+---
+
+<span class="bgicon" aria-hidden="true">
+  {
+    art === 'gadsden' && (
+      <svg class="gadsden" viewBox="0 0 508 401" aria-hidden="true">
+        <use href={withBase('sprites/gadsden.svg#gadsden')} />
+      </svg>
+    )
+  }
+  {
+    art === 'star' && (
+      <svg viewBox="0 0 100 100">
+        <path fill="#2A2A25" d="M50 6 61 38 95 38 67 58 78 92 50 71 22 92 33 58 5 38 39 38Z" />
+      </svg>
+    )
+  }
+  {art === 'lion' && <span class="lion-mark" aria-hidden="true" />}
+  {
+    art === 'peso' && (
+      <svg viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r="38" fill="none" stroke="#2A2A25" stroke-width="10" />
+        <path
+          d="M50 26v48M38 36h18a8 8 0 0 1 0 16H44a8 8 0 0 0 0 16h18"
+          fill="none"
+          stroke="#2A2A25"
+          stroke-width="7"
+        />
+      </svg>
+    )
+  }
+  {
+    art === 'mountains' && (
+      <svg viewBox="0 0 100 100">
+        <path fill="#2A2A25" d="M12 70 30 40 46 58 62 28 88 70Z" />
+      </svg>
+    )
+  }
+</span>

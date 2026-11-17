@@ -1,0 +1,31 @@
+---
+// "Bancá la batalla cultural": Cafecito (primary) + Mercado Pago chips (src/data/support.ts).
+import { cafecito, mercadoPago } from '../data/support';
+
+const external = { target: '_blank', rel: 'noopener noreferrer' };
+---
+
+<section class="support" id="apoyar" aria-labelledby="apoyar-title">
+  <div class="inner">
+    <h2 id="apoyar-title">Bancá la batalla cultural</h2>
+    <div>
+      <p>
+        Somos voluntarios. Tu aporte nos ayuda a producir contenido, sostener la biblioteca y organizar encuentros en
+        Salta.
+      </p>
+      <div class="actions">
+        <a class="btn btn-lg" href={cafecito.href} {...external}>{cafecito.label}</a>
+      </div>
+      <p class="mp-label">O aportá por Mercado Pago</p>
+      <div class="mp">
+        {
+          mercadoPago.map((link) => (
+            <a class="chip" href={link.href} {...external} aria-label={`Aportar $${link.amount} por Mercado Pago`}>
+              {`$${link.amount}`}
+            </a>
+          ))
+        }
+      </div>
+    </div>
+  </div>
+</section>

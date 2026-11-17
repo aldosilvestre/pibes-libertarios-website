@@ -1,0 +1,40 @@
+---
+// Lion: pinned panel where a yellow circle grows, the lion straightens and the copy fades in.
+---
+
+<section class="lion-sec" aria-labelledby="lion-title">
+  <div class="lion-pin">
+    <div class="lion-bg" aria-hidden="true"></div>
+    <div class="lion-grid">
+      <div class="lion-art">
+        <span class="lion-mark" role="img" aria-label="León rugiente, símbolo de la libertad"></span>
+      </div>
+      <div class="lion-copy">
+        <h2 id="lion-title">Despertá al león: <span class="hl">la batalla</span> es de todos</h2>
+        <p>
+          No hace falta ser economista ni político. Alcanza con leer, preguntar y animarte a decir lo que pensás.
+          Cada pibe que explica una idea con sus palabras llega a gente que ningún candidato alcanza.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { clamp, onFrame, sectionProgress } from '../scripts/frame';
+
+  const section = document.querySelector<HTMLElement>('.lion-sec');
+  const bg = section?.querySelector<HTMLElement>('.lion-bg');
+  const art = section?.querySelector<HTMLElement>('.lion-art');
+  const copy = section?.querySelector<HTMLElement>('.lion-copy');
+
+  if (section && bg && art && copy) {
+    onFrame(() => {
+      const l = clamp(sectionProgress(section) * 1.35);
+      bg.style.setProperty('--c', `${5 + l * 110}%`);
+      art.style.setProperty('--lr', `${-8 + l * 8}deg`);
+      art.style.setProperty('--lsc', String(0.8 + l * 0.2));
+      copy.style.setProperty('--lt', String(clamp((l - 0.45) * 2.5)));
+    });
+  }
+</script>

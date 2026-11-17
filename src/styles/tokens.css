@@ -1,0 +1,25 @@
+/* Design tokens — brand: Pibes Libertarios Salta (black, white, yellow #FDF111, Montserrat). */
+:root {
+  --ink: #0E0E0C;
+  --paper: #FFFFFF;
+  --yellow: #FDF111;
+  --gray: #D5D5D5;
+  --soft: #FFFDE0;
+  --muted: #4B4A44;
+
+  /* Secondary tones used on dark surfaces and decorative art. */
+  --unlit: #8F8C82;          /* manifesto words before they light up */
+  --on-dark: #D9D8D0;        /* body text on black */
+  --on-dark-muted: #B9B8B0;
+  --line-dark: #3B3A35;      /* card borders on black */
+  --card-dark: #171714;
+  --card-dark-hover: #1F1F1B;
+  --lion: #FADB24;
+  --snake: #F5DC00;
+
+  --brand: "Montserrat", system-ui, sans-serif;
+  --body: "Montserrat Text", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+  /* Strong ease-out for UI feedback (press, hover, reveals). */
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+}

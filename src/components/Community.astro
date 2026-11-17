@@ -1,0 +1,84 @@
+---
+// "Sumate a la comunidad": featured channels, "Más canales" and social profiles (src/data/community.ts).
+import { channels, moreChannels, socials } from '../data/community';
+import Icon from './Icon.astro';
+
+const external = { target: '_blank', rel: 'noopener noreferrer' };
+---
+
+<section class="community dark" id="comunidad" aria-labelledby="comunidad-title">
+  <div class="inner">
+    <div class="c-head">
+      <h2 id="comunidad-title">Sumate a <span class="y">la comunidad</span></h2>
+      <p>Grupos abiertos para debatir, difundir y enterarte de todo. Elegí el canal que más uses.</p>
+    </div>
+
+    <div class="channels">
+      {
+        channels.map((c) => (
+          <a class="channel" href={c.href} {...external}>
+            <span class="ic">
+              <Icon name={c.icon} />
+            </span>
+            <h3>{c.name}</h3>
+            <span>{c.description}</span>
+            <span class="go">{c.cta}</span>
+          </a>
+        ))
+      }
+    </div>
+
+    <p class="more-title">Más canales</p>
+    <ul class="more">
+      {
+        moreChannels.map((c) => (
+          <li>
+            <a href={c.href} {...external}>
+              <Icon name={c.icon} />
+              <span>
+                <b>{c.name}</b>
+                <small>{c.description}</small>
+              </span>
+              <i aria-hidden="true">→</i>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+
+    <div class="socials" aria-label="Redes sociales">
+      {
+        socials.map((s) => (
+          <a href={s.href} {...external}>
+            <Icon name={s.icon} />
+            {s.label}
+            {s.badge && ' '}
+            {s.badge && <em>{s.badge}</em>}
+          </a>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<script>
+  // Staggered reveal of the featured channels (CSS shows them directly on touch / reduced motion).
+  const cards = [...document.querySelectorAll<HTMLElement>('.channel')];
+
+  if (!('IntersectionObserver' in window)) {
+    cards.forEach((c) => c.classList.add('in'));
+  } else {
+    const io = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((e) => {
+          if (!e.isIntersecting) return;
+          const card = e.target as HTMLElement;
+          card.style.transitionDelay = `${(cards.indexOf(card) % 4) * 0.1}s`;
+          card.classList.add('in');
+          io.unobserve(card);
+        }),
+      { threshold: 0.2 },
+    );
+    cards.forEach((c) => io.observe(c));
+  }
+</script>

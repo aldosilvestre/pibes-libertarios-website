@@ -1,0 +1,54 @@
+---
+// "Ideas" pinned carousel: vertical scroll drives the horizontal track; dots show the current card.
+import plLogo from '../assets/brand/pl-logo.png';
+import { posts } from '../data/posts';
+import PostArt from './PostArt.astro';
+
+const total = String(posts.length).padStart(2, '0');
+---
+
+<section class="posts" id="posts" aria-labelledby="posts-title">
+  <div class="posts-pin">
+    <div class="posts-head">
+      <h2 id="posts-title">Ideas que se comparten: <span class="hl">deslizá el carrusel</span></h2>
+      <div class="dots" aria-hidden="true">{posts.map((_, i) => <i class:list={{ on: i === 0 }} />)}</div>
+    </div>
+    <div class="track">
+      {
+        posts.map((post, i) => (
+          <article class="post">
+            <PostArt art={post.art} />
+            <img class="mini" src={plLogo.src} width={plLogo.width} height={plLogo.height} alt="" />
+            <span class="num">{`${String(i + 1).padStart(2, '0')} / ${total}`}</span>
+            <p><b>{post.lead}</b> {post.text}</p>
+          </article>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<script>
+  import { clamp, compact, onFrame, sectionProgress } from '../scripts/frame';
+
+  const section = document.querySelector<HTMLElement>('.posts');
+  const pin = section?.querySelector<HTMLElement>('.posts-pin');
+  const track = section?.querySelector<HTMLElement>('.track');
+  const dots = section ? [...section.querySelectorAll('.dots i')] : [];
+
+  if (section && pin && track) {
+    onFrame(() => {
+      const r = section.getBoundingClientRect();
+      // In the compact layout the panel sticks below the 78px header.
+      const p = compact.matches
+        ? clamp((78 - r.top) / Math.max(1, r.height - pin.offsetHeight))
+        : sectionProgress(section);
+      const last = track.lastElementChild as HTMLElement;
+      const endPadding = compact.matches ? (innerWidth <= 560 ? 30 : 42) : 74;
+      const distance = Math.max(0, last.offsetLeft + last.offsetWidth + endPadding - innerWidth);
+      track.style.setProperty('--tx', `${-p * distance}px`);
+      const current = Math.min(dots.length - 1, Math.floor(p * dots.length));
+      dots.forEach((d, i) => d.classList.toggle('on', i === current));
+    });
+  }
+</script>

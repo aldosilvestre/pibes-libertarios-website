@@ -1,0 +1,35 @@
+---
+// "La batalla cultural": each word lights up as the paragraph scrolls in; key words get highlighted.
+const text =
+  'La política va detrás de la cultura. Si queremos un país libre, primero hay que ganar las ideas: en el aula, en las redes y en la mesa de cada casa salteña.';
+/** Words (as written, with punctuation) that get the yellow highlight once lit. */
+const keyWords = ['cultura.', 'libre,', 'ideas:'];
+
+const words = text.split(' ');
+---
+
+<section class="manifesto" id="batalla" aria-labelledby="batalla-tag">
+  <p class="tag" id="batalla-tag">La batalla cultural</p>
+  <p class="fill" id="fill">
+    {words.map((word, i) => (
+      <Fragment>
+        <span class:list={['w', { k: keyWords.includes(word) }]}>{word}</span>{i < words.length - 1 && ' '}
+      </Fragment>
+    ))}
+  </p>
+</section>
+
+<script>
+  import { clamp, onFrame } from '../scripts/frame';
+
+  const fill = document.getElementById('fill');
+  const words = fill ? [...fill.querySelectorAll('.w')] : [];
+
+  if (fill) {
+    onFrame(({ vh }) => {
+      const fr = fill.getBoundingClientRect();
+      const on = Math.round(clamp((vh * 0.9 - fr.top) / (fr.height * 0.6 + vh * 0.2)) * words.length);
+      words.forEach((w, i) => w.classList.toggle('on', i < on));
+    });
+  }
+</script>

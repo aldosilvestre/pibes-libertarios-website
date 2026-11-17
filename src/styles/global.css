@@ -1,0 +1,18 @@
+/*
+ * Global stylesheet, imported once by the layout. Order matters: tokens → base →
+ * sections (page order). Inside each file, responsive overrides (900 / 720 / 560 px)
+ * come before the reduced-motion block so its static layout always wins.
+ */
+@import "./tokens.css";
+@import "./fonts.css";
+@import "./base.css";
+@import "./sections/header.css";
+@import "./sections/hero.css";
+@import "./sections/marquee.css";
+@import "./sections/manifesto.css";
+@import "./sections/team.css";
+@import "./sections/posts.css";
+@import "./sections/lion.css";
+@import "./sections/community.css";
+@import "./sections/support.css";
+@import "./sections/footer.css";

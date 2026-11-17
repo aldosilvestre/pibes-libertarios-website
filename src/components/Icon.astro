@@ -1,0 +1,13 @@
+---
+// Decorative icon from the shared sprite (public/sprites/icons.svg).
+import type { IconName } from '../data/types';
+import { withBase } from '../lib/url';
+
+interface Props {
+  name: IconName;
+}
+
+const { name } = Astro.props;
+---
+
+<svg class="ico" aria-hidden="true"><use href={withBase(`sprites/icons.svg#i-${name}`)}></use></svg>

@@ -1,0 +1,84 @@
+---
+// "Quiénes somos": flip cards. Members (currently EXAMPLE placeholders) live in src/data/members.ts.
+import { members } from '../data/members';
+import { withBase } from '../lib/url';
+
+const hasExamples = members.some((m) => m.example);
+---
+
+<section class="team" id="quienes" aria-labelledby="quienes-title">
+  <div class="inner">
+    <div class="team-head">
+      <div>
+        <p class="tag">Quiénes somos</p>
+        <h2 id="quienes-title">Pibes de Salta, <span class="hl">no políticos</span></h2>
+      </div>
+      <p>Estudiantes y laburantes que se juntan a leer, debatir y crear contenido. Tocá una tarjeta para conocerlos.</p>
+    </div>
+    {
+      hasExamples && (
+        <p class="team-note" role="note">
+          Integrantes de ejemplo: reemplazar por nombres, roles y fotos reales de quienes aceptaron aparecer.
+        </p>
+      )
+    }
+    <ul class="members">
+      {
+        members.map((member, i) => (
+          <li style={`--d:${i % 3}`}>
+            <button class="member" type="button" aria-pressed="false">
+              <span class="m-face m-front">
+                {member.photo ? (
+                  <span class="m-photo has-photo" aria-hidden="true">
+                    <img src={withBase(member.photo)} alt="" loading="lazy" decoding="async" />
+                  </span>
+                ) : (
+                  <span class="m-photo" aria-hidden="true">
+                    <span>{member.initials}</span>
+                    <small>Foto</small>
+                  </span>
+                )}
+                <span class="m-name">{member.name}</span>
+                <span class="m-role">{member.role}</span>
+                {member.example && <span class="m-flag">Ejemplo</span>}
+              </span>
+              <span class="m-face m-back">
+                <span class="m-role">{member.role}</span>
+                <span class="m-quote">{member.quote}</span>
+                <span class="m-name">{member.name}</span>
+              </span>
+            </button>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<script>
+  // Tap / click / keyboard flip (hover flip on fine pointers is pure CSS) + staggered reveal.
+  const items = [...document.querySelectorAll<HTMLElement>('.members li')];
+
+  document.querySelectorAll<HTMLButtonElement>('.member').forEach((card) =>
+    card.addEventListener('click', () => {
+      const flipped = card.classList.toggle('is-flipped');
+      card.setAttribute('aria-pressed', String(flipped));
+    }),
+  );
+
+  if (!('IntersectionObserver' in window)) {
+    items.forEach((li) => li.classList.add('in'));
+  } else {
+    const io = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((e) => {
+          if (e.isIntersecting) {
+            e.target.classList.add('in');
+            io.unobserve(e.target);
+          }
+        }),
+      { threshold: 0.2 },
+    );
+    items.forEach((li) => io.observe(li));
+  }
+</script>

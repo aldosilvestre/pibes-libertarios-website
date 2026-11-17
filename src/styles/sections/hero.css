@@ -1,0 +1,70 @@
+/* Hero: copy + black art panel (parallax logo, rotating star, snake line drawn on scroll). */
+.hero { display: grid; grid-template-columns: 1.1fr .9fr; min-height: calc(100vh - 72px); }
+.hero-copy {
+  padding: 72px 40px 56px 64px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 28px;
+}
+.hero h1 {
+  font-size: clamp(54px, 6.6vw, 104px);
+  line-height: .95;
+  letter-spacing: -.035em;
+  text-transform: uppercase;
+}
+.hero p { font-size: 20px; line-height: 1.6; max-width: 540px; color: var(--muted); }
+.hero-art {
+  position: relative;
+  background: var(--ink);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.hero-art .star {
+  position: absolute;
+  width: 150%;
+  aspect-ratio: 1;
+  left: -25%;
+  top: -25%;
+  transform: rotate(var(--rot, 0deg));
+}
+.hero-art .logo-big {
+  position: relative;
+  width: 78%;
+  transform: translateY(var(--ly, 0px)) scale(var(--ls, 1));
+  filter: drop-shadow(0 24px 40px rgba(0, 0, 0, .6));
+}
+.hero-art .snake-draw { position: absolute; inset: auto 0 0 0; width: 100%; height: auto; }
+.snake-path { stroke-dasharray: 1; stroke-dashoffset: var(--draw, 1); }
+.hero-art .stamp {
+  position: absolute;
+  left: 28px;
+  bottom: 28px;
+  font-family: var(--brand);
+  color: var(--yellow);
+  font-size: 13px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 900px) {
+  .hero { grid-template-columns: 1fr; min-height: 0; }
+  .hero-copy { padding: 64px 32px; }
+  .hero h1 { font-size: clamp(48px, 8vw, 76px); }
+  .hero-art { min-height: 440px; }
+  .hero-art .logo-big { width: min(70%, 420px); }
+}
+
+@media (max-width: 560px) {
+  .hero-copy { padding: 48px 20px; gap: 24px; }
+  .hero h1 { font-size: clamp(40px, 11.5vw, 62px); }
+  .hero p { font-size: 17px; }
+  .hero .tag { font-size: 12px; }
+  .hero-art { min-height: 360px; }
+  .hero-art .stamp { left: 20px; bottom: 20px; font-size: 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snake-path { stroke-dashoffset: 0; }
+}

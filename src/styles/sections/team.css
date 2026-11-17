@@ -1,0 +1,186 @@
+/* "Quiénes somos": flip cards (hover on fine pointers, tap/click/keyboard everywhere). */
+.team { background: var(--paper); border-top: 2px solid var(--ink); }
+.team-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 40px;
+  margin-bottom: 20px;
+}
+.team-head h2 {
+  margin-top: 18px;
+  font-size: 64px;
+  line-height: .95;
+  letter-spacing: -.035em;
+  text-transform: uppercase;
+}
+.team-head p { max-width: 400px; font-size: 18px; line-height: 1.6; color: var(--muted); }
+.team-note {
+  display: inline-block;
+  margin: 0 0 40px;
+  padding: 8px 14px;
+  border: 2px dashed var(--ink);
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--soft);
+}
+
+.members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+.members li {
+  opacity: 0;
+  transform: translateY(28px);
+  transition: opacity 500ms ease, transform 500ms var(--ease-out);
+  transition-delay: calc(var(--d, 0) * 70ms);
+}
+.members li.in { opacity: 1; transform: none; }
+
+.member {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  perspective: 1200px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border-radius: 18px;
+}
+.member:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+
+.m-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transition: transform 520ms var(--ease-out);
+}
+.m-front { background: var(--paper); box-shadow: 8px 8px 0 var(--yellow); }
+.m-back {
+  background: var(--ink);
+  color: #fff;
+  padding: 32px;
+  justify-content: space-between;
+  transform: rotateY(180deg);
+  box-shadow: 8px 8px 0 var(--yellow);
+}
+.member.is-flipped .m-front { transform: rotateY(-180deg); }
+.member.is-flipped .m-back { transform: rotateY(0); }
+
+.m-photo {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  background: repeating-linear-gradient(135deg, #EFEDE4 0 14px, #E6E3D8 14px 28px);
+  border-bottom: 2px solid var(--ink);
+}
+.m-photo span {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--yellow);
+  font-family: var(--brand);
+  font-size: 30px;
+}
+.m-photo small {
+  font-family: var(--brand);
+  font-size: 11px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+/* Real photo (optional `photo` in src/data/members.ts) fills the placeholder area. */
+.m-photo.has-photo { display: block; padding: 0; overflow: hidden; }
+.m-photo.has-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+.m-front .m-name {
+  padding: 18px 22px 2px;
+  font-family: var(--brand);
+  font-size: 22px;
+  text-transform: uppercase;
+  letter-spacing: -.01em;
+}
+.m-front .m-role { padding: 0 22px 20px; font-size: 15px; color: var(--muted); }
+.m-flag {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--yellow);
+  border: 2px solid var(--ink);
+  font-family: var(--brand);
+  font-size: 11px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.m-back .m-role {
+  font-family: var(--brand);
+  font-size: 12px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--yellow);
+}
+.m-quote {
+  font-family: var(--brand);
+  font-size: 26px;
+  line-height: 1.15;
+  letter-spacing: -.01em;
+  text-transform: uppercase;
+}
+.m-back .m-name { font-size: 14px; color: var(--on-dark); }
+
+@media (hover: hover) and (pointer: fine) {
+  .member:not(.is-flipped):hover .m-front { transform: rotateY(-180deg); }
+  .member:not(.is-flipped):hover .m-back { transform: rotateY(0); }
+}
+
+@media (max-width: 900px) {
+  .team-head { flex-direction: column; align-items: start; gap: 20px; }
+  .team-head h2 { font-size: clamp(38px, 6vw, 58px); }
+  .members { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .m-quote { font-size: 22px; }
+}
+
+@media (max-width: 560px) {
+  .team-head h2 { font-size: clamp(34px, 10vw, 48px); }
+  .team-head p { font-size: 17px; }
+  .members { gap: 14px; }
+  .m-photo { padding-top: 26px; }
+  .m-photo span { width: 56px; height: 56px; font-size: 20px; }
+  .m-front .m-name { padding: 12px 12px 2px; font-size: 15px; }
+  .m-front .m-role { padding: 0 12px 12px; font-size: 13px; }
+  .m-back { padding: 16px; }
+  .m-quote { font-size: 15px; }
+  .m-flag { top: 10px; left: 10px; font-size: 9px; padding: 3px 7px; }
+  .m-front, .m-back { box-shadow: 5px 5px 0 var(--yellow); }
+}
+
+/* Reduced motion: no slide-in and no 3D flip; faces cross-fade instead. */
+@media (prefers-reduced-motion: reduce) {
+  .members li { opacity: 1; transform: none; }
+  .m-face { transition: opacity 200ms ease !important; transform: none !important; }
+  .m-back { opacity: 0; }
+  .member.is-flipped .m-back, .member:hover .m-back { opacity: 1; }
+  .member.is-flipped .m-front { opacity: 0; }
+}

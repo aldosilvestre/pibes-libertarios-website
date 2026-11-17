@@ -1,0 +1,28 @@
+/* "La batalla cultural": words light up while scrolling; key words get the yellow highlight. */
+.manifesto { max-width: 1240px; margin: auto; padding: 150px 64px; }
+.manifesto .tag { margin-bottom: 40px; }
+.fill {
+  font-family: var(--brand);
+  font-size: clamp(40px, 4.8vw, 74px);
+  line-height: 1.08;
+  letter-spacing: -.03em;
+  text-transform: uppercase;
+}
+.fill .w { color: var(--unlit); transition: color .25s, background-color .25s; }
+.fill .w.on { color: var(--ink); }
+.fill .w.on.k { background: var(--yellow); }
+
+@media (max-width: 900px) {
+  .manifesto { padding: 80px 32px; }
+}
+
+@media (max-width: 560px) {
+  .manifesto { padding: 64px 20px; }
+  .fill { font-size: clamp(30px, 8.2vw, 44px); }
+  .manifesto .tag { margin-bottom: 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill .w { color: var(--ink); }
+  .fill .w.k { background: var(--yellow); }
+}

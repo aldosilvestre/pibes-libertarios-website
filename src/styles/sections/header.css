@@ -1,0 +1,99 @@
+/* Sticky header: brand, menu (inline on desktop, dropdown at ≤900px) and "Sumate". */
+header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--paper);
+  border-bottom: 2px solid var(--ink);
+}
+nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 12px 40px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-decoration: none;
+  font-family: var(--brand);
+  font-size: 17px;
+  text-transform: uppercase;
+  letter-spacing: .02em;
+}
+.logo-chip {
+  width: 56px;
+  height: 46px;
+  background: var(--ink);
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+}
+.logo-chip img { width: 46px; display: block; }
+.menu {
+  display: flex;
+  gap: 28px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-family: var(--brand);
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.menu a {
+  text-decoration: none;
+  padding: 6px 2px;
+  background: linear-gradient(var(--yellow), var(--yellow)) 0 100% / 0 6px no-repeat;
+  transition: background-size .25s;
+}
+.menu-toggle { display: none; }
+
+@media (max-width: 900px) {
+  nav { position: relative; gap: 12px; padding: 12px 24px; min-height: 76px; }
+  .brand { font-size: 14px; gap: 8px; min-width: 0; }
+  .logo-chip { flex-shrink: 0; }
+  .menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 64px;
+    min-height: 44px;
+    border: 2px solid var(--ink);
+    border-radius: 10px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 700 14px var(--body);
+    cursor: pointer;
+    margin-left: auto;
+  }
+  .menu {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    padding: 16px 24px;
+    background: var(--paper);
+    border-bottom: 2px solid var(--ink);
+    max-height: calc(100svh - 80px);
+    overflow-y: auto;
+  }
+  .menu-toggle[aria-expanded="true"] + .menu { display: flex; flex-direction: column; gap: 4px; }
+  .menu a { display: flex; align-items: center; min-height: 44px; }
+}
+
+@media (max-width: 560px) {
+  nav { padding: 10px 20px; gap: 8px; }
+  .brand { font-size: 11px; letter-spacing: 0; max-width: 140px; }
+  .logo-chip { width: 40px; height: 44px; }
+  .logo-chip img { width: 34px; }
+  nav > .btn { font-size: 11px; padding: 12px 10px; min-height: 44px; white-space: nowrap; }
+  .menu-toggle { min-width: 58px; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .menu a:hover { background-size: 100% 6px; }
+}

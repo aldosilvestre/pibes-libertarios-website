@@ -1,0 +1,72 @@
+/* Lion: pinned panel, yellow circle grows, lion straightens and the copy fades in. Static at ≤900px. */
+.lion-sec { height: 150vh; position: relative; }
+.lion-pin {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+}
+.lion-bg {
+  position: absolute;
+  inset: 0;
+  background: var(--yellow);
+  clip-path: circle(var(--c, 5%) at 30% 50%);
+}
+.lion-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: 500px 1fr;
+  gap: 80px;
+  align-items: center;
+  max-width: 1180px;
+  padding: 0 64px;
+}
+.lion-art {
+  transform: rotate(var(--lr, -8deg)) scale(var(--lsc, .8));
+  background: var(--ink);
+  border-radius: 50%;
+  padding: 13%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+}
+.lion-art .lion-mark { width: 78%; }
+.lion-copy { opacity: var(--lt, 0); transform: translateY(calc((1 - var(--lt, 0)) * 50px)); }
+.lion-copy .hl { background: var(--ink); color: var(--yellow); }
+.lion-copy h2 { font-size: 58px; line-height: .95; letter-spacing: -.035em; text-transform: uppercase; }
+.lion-copy p { font-size: 20px; line-height: 1.6; margin: 26px 0 0; max-width: 540px; }
+
+@media (max-width: 900px) {
+  .lion-sec { height: auto; }
+  .lion-pin { position: relative; height: auto; overflow: visible; padding: 80px 0; }
+  .lion-bg { clip-path: none; }
+  .lion-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    padding: 0 32px;
+    width: 100%;
+    max-width: 680px;
+  }
+  .lion-art { width: min(100%, 300px); justify-self: center; transform: none; }
+  .lion-copy { opacity: 1; transform: none; }
+  .lion-copy h2 { font-size: clamp(38px, 6vw, 58px); }
+}
+
+@media (max-width: 560px) {
+  .lion-copy p { font-size: 17px; margin-top: 24px; }
+  .lion-pin { padding: 64px 0; }
+  .lion-grid { padding: 0 20px; gap: 32px; }
+  .lion-art { width: 240px; max-width: 100%; }
+  .lion-copy h2 { font-size: clamp(36px, 10vw, 50px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lion-sec { height: auto; }
+  .lion-pin { position: relative; height: auto; padding: 120px 0; }
+  .lion-bg { clip-path: none; }
+  .lion-art { transform: none; }
+  .lion-copy { opacity: 1; transform: none; }
+}

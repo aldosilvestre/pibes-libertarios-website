@@ -1,0 +1,20 @@
+---
+// Thin yellow reading-progress bar fixed at the top of the viewport.
+---
+
+<div class="progress" aria-hidden="true"></div>
+
+<script>
+  import { onFrame } from '../scripts/frame';
+
+  const bar = document.querySelector<HTMLElement>('.progress');
+  if (bar) {
+    // Not a motion effect (it mirrors the scroll position), so it also runs with reduced motion.
+    onFrame(
+      ({ y, vh }) => {
+        bar.style.transform = `scaleX(${y / (document.documentElement.scrollHeight - vh)})`;
+      },
+      { always: true },
+    );
+  }
+</script>
