@@ -1,0 +1,50 @@
+name: Deploy to GitHub Pages
+
+# Publishes ONLY from the redesign branch. Pushed to aldosilvestre/pibes-libertarios-website,
+# it needs Settings -> Pages -> Source: "GitHub Actions", which replaces the current
+# "Deploy from a branch (main)" site while active. To restore the current site,
+# set Source back to "Deploy from a branch", main, /(root).
+on:
+  push:
+    branches: [feat/astro-site]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - id: pages
+        uses: actions/configure-pages@v5
+      - run: npm ci
+      - run: npm run build
+        env:
+          # Project site: https://<user>.github.io/<repo>/ ; custom domain: base "/".
+          SITE_URL: ${{ steps.pages.outputs.origin }}
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
