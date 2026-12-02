@@ -9,14 +9,17 @@ const words = text.split(' ');
 ---
 
 <section class="manifesto" id="batalla" aria-labelledby="batalla-tag">
-  <p class="tag" id="batalla-tag">La batalla cultural</p>
-  <p class="fill" id="fill">
-    {words.map((word, i) => (
-      <Fragment>
-        <span class:list={['w', { k: keyWords.includes(word) }]}>{word}</span>{i < words.length - 1 && ' '}
-      </Fragment>
-    ))}
-  </p>
+  <!-- .m-panel only gets a look under `.has-3d` (a readable panel over the 3D landscape) -->
+  <div class="m-panel">
+    <p class="tag" id="batalla-tag">La batalla cultural</p>
+    <p class="fill" id="fill">
+      {words.map((word, i) => (
+        <Fragment>
+          <span class:list={['w', { k: keyWords.includes(word) }]}>{word}</span>{i < words.length - 1 && ' '}
+        </Fragment>
+      ))}
+    </p>
+  </div>
 </section>
 
 <script>

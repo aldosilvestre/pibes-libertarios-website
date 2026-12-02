@@ -31,6 +31,8 @@
   transform: translateY(36px);
 }
 .channel.in { opacity: 1; transform: none; }
+/* Without JS nothing adds `.in`: show the channels. */
+@media (scripting: none) { .channel { opacity: 1; transform: none; } }
 .channel .ic {
   width: 48px;
   height: 48px;

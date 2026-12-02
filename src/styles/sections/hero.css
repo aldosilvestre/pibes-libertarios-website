@@ -48,22 +48,12 @@
   text-transform: uppercase;
 }
 
-/* 3D mode (src/scripts/3d/hero-scene.ts): the waving flag takes the upper part of the panel and the logo moves
-   below it as a badge. Without WebGL or JS none of this applies and the static art above is shown. */
-.hero-art.is-3d .logo-big {
-  width: 36%;
-  align-self: end;
-  margin-bottom: 72px;
-  transform: scale(var(--ls, 1)); /* no scroll parallax: it would push the logo up into the flag */
-}
-
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; min-height: 0; }
   .hero-copy { padding: 64px 32px; }
   .hero h1 { font-size: clamp(48px, 8vw, 76px); }
   .hero-art { min-height: 440px; }
   .hero-art .logo-big { width: min(70%, 420px); }
-  .hero-art.is-3d .logo-big { width: min(40%, 220px); margin-bottom: 56px; }
 }
 
 @media (max-width: 560px) {
@@ -73,7 +63,6 @@
   .hero .tag { font-size: 12px; }
   .hero-art { min-height: 360px; }
   .hero-art .stamp { left: 20px; bottom: 20px; font-size: 11px; }
-  .hero-art.is-3d .logo-big { width: 30%; justify-self: end; margin: 0 20px 44px 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

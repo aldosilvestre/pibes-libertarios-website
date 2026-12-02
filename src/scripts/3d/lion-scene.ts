@@ -1,166 +1,170 @@
 /**
- * Lion section 3D scene: the Gadsden snake extruded into a solid emblem (SVGLoader + ExtrudeGeometry),
- * floating over a dim lion silhouette inside the black circle.
+ * Lion stop: the brand lion carved in relief on a dressed panel of the cliff.
  *
- *  - outlines come from the shared sprite (`public/sprites/gadsden.svg`): the black snake shapes become the
- *    yellow emblem, the green grass a thin base; holes in the snake are real holes
- *  - rotation follows the pinned scroll progress (it "straightens" to face the viewer like the 2D lion did)
- *    plus pointer parallax and a slow idle sway; reduced motion = one static, slightly turned pose
- *  - tier 'low' (phones): coarser curves, no bevel, no pointer tracking
+ *  - the relief is a heightfield derived from `src/assets/brand/lion-mask.png` (alpha = lion): the silhouette is
+ *    softened with box blurs into a rounded, bevelled bas-relief, the face's openings stay recessed
+ *  - the panel is a grid laid on the inclined wall (see `CLIFF`); its rim sinks back into the rock so it reads as a
+ *    chiselled tablet, and the same rock shader as the terrain keeps the strata and colours continuous
+ *  - low raking sunlight (see atmosphere) and the sun shadow map do the rest: the carving is all about shading
+ *  - tier 'low' (phones): a quarter of the vertices, no shadows
  */
-import {
-  AmbientLight,
-  type BufferGeometry,
-  CanvasTexture,
-  DirectionalLight,
-  ExtrudeGeometry,
-  Group,
-  HemisphereLight,
-  MathUtils,
-  Mesh,
-  MeshBasicMaterial,
-  MeshStandardMaterial,
-  PerspectiveCamera,
-  PlaneGeometry,
-  Scene,
-  type Shape,
-  SRGBColorSpace,
-  Vector3,
-} from 'three';
-import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
+import { BufferAttribute, BufferGeometry, Mesh, Vector3 } from 'three';
 import lionMaskUrl from '../../assets/brand/lion-mask.png?url';
-import { clamp, compact, sectionProgress } from '../frame';
-import { gadsdenMarkup } from './gadsden';
-import type { SceneFactory, SceneHandle, StageContext } from './stage';
+import { CLIFF, cliffPlane } from './field';
+import { createNoise, smoothstep } from './noise';
+import type { Tier } from './runtime';
+import { createRockMaterial } from './terrain';
 
-const EMBLEM_W = 3.3; // world units across the snake artwork
-const SVG_W = 508;
-const SCALE = EMBLEM_W / SVG_W;
-const LION = '#FADB24'; // same yellow as the CSS lion mark (--lion)
-const FOV = 30;
+const noise = createNoise(83);
 
-/** Extrudes the sprite's outlines: [snake geometry, ground geometry], both centred on the snake's artwork. */
-async function buildEmblem(ctx: StageContext): Promise<[BufferGeometry, BufferGeometry]> {
-  const high = ctx.tier === 'high';
-  const { paths } = new SVGLoader().parse(await gadsdenMarkup());
-  const snake: Shape[] = [];
-  const ground: Shape[] = [];
-  for (const path of paths) (path.color.getHex() === 0x000000 ? snake : ground).push(...path.toShapes());
+const PANEL = { w: 44, h: 50 }; // world units across / along the slope
+const LION = { w: 24, h: (24 * 1068) / 894 }; // the carving, same aspect as the artwork
+const RELIEF = 3; // how far the lion stands out of the panel
 
-  const options = {
-    curveSegments: high ? 4 : 2,
-    bevelEnabled: high,
-    bevelThickness: 2.5,
-    bevelSize: 1,
-    bevelSegments: 1,
+/** Wall frame: u = along the wall (+z), v = up the slope, n = out of the wall. */
+export const wall = (() => {
+  const slope = CLIFF.slope;
+  const length = Math.hypot(1, slope);
+  const u = new Vector3(0, 0, 1);
+  const v = new Vector3(1 / length, slope / length, 0);
+  const n = new Vector3(-slope / length, 1 / length, 0);
+  // Panel centre: up the wall, standing just proud of the terrain plane (the terrain has ±1.2 of bumps).
+  const cx = CLIFF.x + 12;
+  const centre = new Vector3(cx, cliffPlane(cx), CLIFF.z).addScaledVector(n, 1.9);
+  return { u, v, n, centre };
+})();
+
+/** Three passes of a box blur ≈ a gaussian; returns a new array. */
+function blur(source: Float32Array, w: number, h: number, radius: number): Float32Array {
+  const pass = (from: Float32Array, to: Float32Array, horizontal: boolean) => {
+    const length = horizontal ? w : h;
+    const lines = horizontal ? h : w;
+    const stride = horizontal ? 1 : w;
+    const lineStride = horizontal ? w : 1;
+    for (let line = 0; line < lines; line++) {
+      const base = line * lineStride;
+      let sum = 0;
+      for (let i = -radius; i <= radius; i++) sum += from[base + Math.min(length - 1, Math.max(0, i)) * stride];
+      for (let i = 0; i < length; i++) {
+        to[base + i * stride] = sum / (radius * 2 + 1);
+        sum += from[base + Math.min(length - 1, i + radius + 1) * stride] - from[base + Math.max(0, i - radius) * stride];
+      }
+    }
   };
-  const snakeGeometry = new ExtrudeGeometry(snake, { ...options, depth: 60 });
-  const groundGeometry = new ExtrudeGeometry(ground, { ...options, depth: 22 });
-  // Centre both on the snake's bounds so they keep their relative placement (grass ends up behind the coils).
-  snakeGeometry.computeBoundingBox();
-  const centre = snakeGeometry.boundingBox!.getCenter(new Vector3());
-  snakeGeometry.translate(-centre.x, -centre.y, -centre.z);
-  groundGeometry.translate(-centre.x, -centre.y, -centre.z);
-  return [snakeGeometry, groundGeometry];
+  const out = new Float32Array(source);
+  const tmp = new Float32Array(source.length);
+  for (let i = 0; i < 3; i++) {
+    pass(out, tmp, true);
+    pass(tmp, out, false);
+  }
+  return out;
 }
 
-/** The CSS lion mask, tinted yellow, as a texture. */
-async function createLionTexture(ctx: StageContext): Promise<CanvasTexture> {
-  const img = new Image();
-  img.src = lionMaskUrl;
-  await img.decode();
-  const w = ctx.tier === 'high' ? 512 : 256;
+/** Lion silhouette → relief heights and a moat (a shallow trench round the silhouette), both in [0, 1], at `w` × `h` samples. */
+async function loadRelief(w: number, h: number): Promise<{ relief: Float32Array; moat: Float32Array }> {
+  const image = new Image();
+  image.src = lionMaskUrl;
+  await image.decode();
   const canvas = document.createElement('canvas');
   canvas.width = w;
-  canvas.height = Math.round((w * img.naturalHeight) / img.naturalWidth);
-  const g = canvas.getContext('2d')!;
-  g.drawImage(img, 0, 0, canvas.width, canvas.height);
-  g.globalCompositeOperation = 'source-in'; // keep the mask's alpha, replace its colour
-  g.fillStyle = LION;
-  g.fillRect(0, 0, canvas.width, canvas.height);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
+  canvas.height = h;
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(image, 0, 0, w, h);
+  const pixels = g.getImageData(0, 0, w, h).data;
+  const mask = new Float32Array(w * h);
+  for (let i = 0; i < mask.length; i++) mask[i] = pixels[i * 4 + 3] / 255; // the alpha channel is the lion
+
+  const edge = blur(mask, w, h, Math.max(1, Math.round(w / 220)));
+  const round = blur(mask, w, h, Math.round(w / 48));
+  const wide = blur(mask, w, h, Math.round(w / 26));
+  const relief = new Float32Array(w * h);
+  const moat = new Float32Array(w * h);
+  for (let i = 0; i < relief.length; i++) {
+    relief[i] = 0.62 * smoothstep(0.32, 0.68, edge[i]) + 0.38 * smoothstep(0.1, 0.9, round[i]) * edge[i];
+    moat[i] = smoothstep(0.04, 0.4, wide[i]) * (1 - smoothstep(0.2, 0.7, edge[i]));
+  }
+  return { relief, moat };
 }
 
-export const createScene: SceneFactory = async (ctx): Promise<SceneHandle> => {
-  const high = ctx.tier === 'high';
-  const [[snakeGeometry, groundGeometry], lionTexture] = await Promise.all([buildEmblem(ctx), createLionTexture(ctx)]);
+export async function createLionStop(tier: Tier): Promise<Mesh> {
+  const high = tier === 'high';
+  const reliefW = high ? 384 : 192;
+  const reliefH = Math.round((reliefW * 1068) / 894);
+  const { relief, moat } = await loadRelief(reliefW, reliefH);
 
-  const scene = new Scene();
-  const camera = new PerspectiveCamera(FOV, 1, 0.1, 50);
+  const cell = high ? 0.17 : 0.34;
+  const nu = Math.round(PANEL.w / cell) + 1;
+  const nv = Math.round(PANEL.h / cell) + 1;
+  const du = PANEL.w / (nu - 1);
+  const dv = PANEL.h / (nv - 1);
 
-  // Back plate: the lion silhouette, dim so the emblem in front stays the focus.
-  const lion = new Mesh(
-    new PlaneGeometry(3.7 * (894 / 1068), 3.7),
-    new MeshBasicMaterial({ map: lionTexture, transparent: true, opacity: 0.3, depthWrite: false }),
-  );
-  lion.position.z = -0.9;
+  /** Bilinear sample of a relief-sized field at wall coordinates (0 outside the carving's box). */
+  const sample = (field: Float32Array, u: number, v: number): number => {
+    const fx = (u / LION.w + 0.5) * (reliefW - 1);
+    const fy = (0.5 - v / LION.h) * (reliefH - 1);
+    if (fx < 0 || fy < 0 || fx >= reliefW - 1 || fy >= reliefH - 1) return 0;
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const i = y0 * reliefW + x0;
+    return (field[i] * (1 - tx) + field[i + 1] * tx) * (1 - ty) + (field[i + reliefW] * (1 - tx) + field[i + reliefW + 1] * tx) * ty;
+  };
+  const lionAt = (u: number, v: number) => sample(relief, u, v);
 
-  const emblem = new Group();
-  const snake = new Mesh(snakeGeometry, new MeshStandardMaterial({ color: LION, roughness: 0.38, metalness: 0.2 }));
-  const grass = new Mesh(groundGeometry, new MeshStandardMaterial({ color: 0x2f7d34, roughness: 0.75, metalness: 0 }));
-  for (const part of [snake, grass]) {
-    part.scale.set(SCALE, -SCALE, SCALE); // SVG y points down
-    emblem.add(part);
+  /** Height of the panel surface along the wall normal. */
+  const heightAt = (u: number, v: number): number => {
+    const e = Math.max(Math.abs(u) / (PANEL.w / 2), Math.abs(v) / (PANEL.h / 2)) + 0.035 * noise(u * 0.35, v * 0.35);
+    const rim = -3.6 * smoothstep(0.84, 1, e);
+    const groove = -0.22 * Math.exp(-(((e - 0.78) / 0.014) ** 2));
+    const grain = 0.1 * noise(u * 0.9, v * 0.9) + 0.035 * noise(u * 4.2 + 5, v * 4.2);
+    return rim + groove + grain * (1 - 0.6 * smoothstep(0.2, 0.6, lionAt(u, v))) + RELIEF * lionAt(u, v) - 0.7 * sample(moat, u, v);
+  };
+
+  const heights = new Float32Array(nu * nv);
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) heights[j * nu + i] = heightAt(-PANEL.w / 2 + i * du, -PANEL.h / 2 + j * dv);
+
+  const positions = new Float32Array(nu * nv * 3);
+  const normals = new Float32Array(nu * nv * 3);
+  const tint = new Float32Array(nu * nv);
+  const p = new Vector3();
+  const nrm = new Vector3();
+  for (let j = 0; j < nv; j++) {
+    for (let i = 0; i < nu; i++) {
+      const u = -PANEL.w / 2 + i * du;
+      const v = -PANEL.h / 2 + j * dv;
+      const k = j * nu + i;
+      p.copy(wall.centre).addScaledVector(wall.u, u).addScaledVector(wall.v, v).addScaledVector(wall.n, heights[k]);
+      positions.set([p.x, p.y, p.z], k * 3);
+      tint[k] = smoothstep(0.3, 0.6, lionAt(u, v));
+      const hu = (heights[j * nu + Math.min(nu - 1, i + 1)] - heights[j * nu + Math.max(0, i - 1)]) / (du * (Math.min(nu - 1, i + 1) - Math.max(0, i - 1)));
+      const hv = (heights[Math.min(nv - 1, j + 1) * nu + i] - heights[Math.max(0, j - 1) * nu + i]) / (dv * (Math.min(nv - 1, j + 1) - Math.max(0, j - 1)));
+      nrm.copy(wall.n).addScaledVector(wall.u, -hu).addScaledVector(wall.v, -hv).normalize();
+      normals.set([nrm.x, nrm.y, nrm.z], k * 3);
+    }
   }
-  scene.add(lion, emblem);
+  const index = new Uint32Array((nu - 1) * (nv - 1) * 6);
+  let o = 0;
+  for (let j = 0; j < nv - 1; j++) {
+    for (let i = 0; i < nu - 1; i++) {
+      const a = j * nu + i;
+      const b = a + 1;
+      const c = a + nu;
+      const d = c + 1;
+      // u = +z, v = up the slope, n = out of the wall: counter-clockwise seen from the front is (u × v) = +n
+      index.set([a, b, c, b, d, c], o);
+      o += 6;
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+  geometry.setAttribute('aTint', new BufferAttribute(tint, 1));
+  geometry.setIndex(new BufferAttribute(index, 1));
+  geometry.computeBoundingSphere();
 
-  scene.add(new HemisphereLight(0xfff3b0, 0x101010, 1.1), new AmbientLight(0xffffff, 0.25));
-  const key = new DirectionalLight(0xffffff, 3);
-  key.position.set(-2.5, 3, 4);
-  const rim = new DirectionalLight(0xfdf111, 2.2);
-  rim.position.set(3, 1, -3);
-  scene.add(key, rim);
-
-  const section = ctx.host.closest<HTMLElement>('.lion-sec');
-  const target = { x: 0, y: 0 };
-  const smooth = { x: 0, y: 0, turn: 0 };
-  const onPointer = (e: PointerEvent) => {
-    if (e.pointerType === 'touch') return;
-    target.x = (e.clientX / innerWidth) * 2 - 1;
-    target.y = (e.clientY / innerHeight) * 2 - 1;
-  };
-  if (high) addEventListener('pointermove', onPointer, { passive: true });
-
-  /** 0 → 1 along the section: pinned progress on desktop, travel through the viewport when stacked. */
-  const progress = () => {
-    if (!section) return 1;
-    if (!compact.matches) return clamp(sectionProgress(section) * 1.35);
-    const r = ctx.host.getBoundingClientRect();
-    return clamp((innerHeight - r.top) / (innerHeight + r.height) * 1.6 - 0.1);
-  };
-
-  smooth.turn = progress(); // start at the current scroll position instead of spinning in from the back
-
-  return {
-    scene,
-    camera,
-    update(time, dt) {
-      const live = ctx.reduced ? 0 : 1;
-      if (ctx.reduced) smooth.x = smooth.y = 0; // static pose, also when the setting flips at runtime
-      const k = 1 - Math.exp(-dt * 4);
-      smooth.x += (target.x * live - smooth.x) * k;
-      smooth.y += (target.y * live - smooth.y) * k;
-      const p = ctx.reduced ? 1 : progress();
-      smooth.turn += (p - smooth.turn) * (ctx.reduced ? 1 : k);
-      // Starts turned away and ends facing the viewer; the idle sway keeps it alive afterwards.
-      emblem.rotation.y = -0.38 - (1 - smooth.turn) * Math.PI * 1.15 + smooth.x * 0.4 + live * Math.sin(time * 0.7) * 0.1;
-      emblem.rotation.x = 0.06 + smooth.y * 0.2;
-      emblem.position.y = live * Math.sin(time * 0.9) * 0.04;
-      lion.position.x = -smooth.x * 0.15;
-      lion.position.y = -smooth.y * 0.1;
-      key.position.x = -2.5 + smooth.x * 3;
-    },
-    resize(width, height) {
-      const aspect = width / height;
-      const visibleH = Math.max(4.1 / aspect, 4.1);
-      camera.aspect = aspect;
-      camera.position.set(0, 0, visibleH / 2 / Math.tan(MathUtils.degToRad(FOV / 2)));
-      camera.updateProjectionMatrix();
-    },
-    dispose() {
-      removeEventListener('pointermove', onPointer);
-    },
-  };
-};
+  const mesh = new Mesh(geometry, createRockMaterial({ bump: 7, detail: 0.55, tint: true, low: !high }));
+  mesh.castShadow = high;
+  mesh.receiveShadow = high;
+  return mesh;
+}

@@ -1,0 +1,12 @@
+---
+// Persistent 3D landscape behind the whole page ("Vuelo por los cerros de Salta").
+// This component renders nothing: with WebGL it lazily adds ONE fixed canvas (src/scripts/3d/stage.ts) and sets
+// `.has-3d` on <html>, which turns the section backgrounds into panels (src/styles/world.css).
+// Without WebGL or JS the page is exactly the static design.
+---
+
+<script>
+  import { mountWorld } from '../scripts/3d/runtime';
+
+  void mountWorld();
+</script>

@@ -40,6 +40,8 @@
   transition-delay: calc(var(--d, 0) * 70ms);
 }
 .members li.in { opacity: 1; transform: none; }
+/* Without JS nothing adds `.in`: show the cards. */
+@media (scripting: none) { .members li { opacity: 1; transform: none; } }
 
 .member {
   position: relative;

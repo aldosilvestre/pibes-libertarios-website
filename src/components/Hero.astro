@@ -1,7 +1,7 @@
 ---
 // Hero: headline + black art panel (parallax PL logo, rotating star outline, snake line drawn on scroll).
-// With WebGL a three.js canvas (waving Gadsden flag, src/scripts/3d/hero-scene.ts) is added inside the panel;
-// the static art above is the fallback and stays in the DOM.
+// With WebGL the panel becomes a window onto the persistent 3D landscape (src/scripts/3d/): the giant coiled
+// serpent on the summit. The static art stays in the DOM as the fallback and is hidden by `.has-3d`.
 import plLogo from '../assets/brand/pl-logo.png';
 ---
 
@@ -51,13 +51,10 @@ import plLogo from '../assets/brand/pl-logo.png';
 
 <script>
   import { clamp, onFrame } from '../scripts/frame';
-  import { mount3D } from '../scripts/3d/runtime';
 
   const art = document.querySelector<HTMLElement>('.hero-art');
   const logo = art?.querySelector<HTMLElement>('.logo-big');
   const star = art?.querySelector<SVGElement>('.star');
-
-  if (art) void mount3D(art, () => import('../scripts/3d/hero-scene'), 'hero');
 
   if (art && logo && star) {
     onFrame(({ y, vh }) => {

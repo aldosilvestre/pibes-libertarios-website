@@ -1,0 +1,152 @@
+/**
+ * The Salta flight: terrain, physical sky, fog and light, plus the three stops the page flies to
+ * (coiled serpent on the summit, lion carved in the rock, campfire of the community).
+ * Everything is built procedurally, so the scene ships no model or texture files.
+ *
+ * Build order matters for the first impression: the heavy generators are awaited one by one with a yield
+ * in between, so the main thread keeps painting the static page while the world is assembled.
+ */
+import { DirectionalLight, FogExp2, HemisphereLight, MathUtils, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { SUN_HORIZONTAL } from './atmosphere';
+import { SUMMIT } from './field';
+import { createCampStop } from './community-scene';
+import { createFlight } from './flight';
+import { createSerpentStop } from './hero-scene';
+import { createLionStop } from './lion-scene';
+import { createScatter } from './scatter';
+import { createSky } from './sky';
+import type { SceneFactory, SceneHandle } from './stage';
+import { createTerrain } from './terrain';
+
+const FOV = 36;
+const SHADOW_HALF = 26; // half-size of the sun shadow window around the focus (world units)
+const SHADOW_MAP = 2048;
+
+/** Lets the browser paint between heavy build steps. */
+const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
+  const high = ctx.tier === 'high';
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(FOV, 1, 0.5, 1500);
+  scene.fog = new FogExp2(0xffffff, 0.007);
+
+  const sky = createSky(ctx.tier);
+  scene.add(sky.group);
+  await yieldToBrowser();
+
+  const terrain = createTerrain(ctx.tier);
+  scene.add(terrain);
+  await yieldToBrowser();
+
+  // Stop 1: the serpent and its rock tower crown the summit.
+  const serpent = createSerpentStop(ctx.tier);
+  serpent.group.position.set(SUMMIT.x, 0, SUMMIT.z);
+  scene.add(serpent.summit, serpent.group);
+  await yieldToBrowser();
+
+  // Stop 2: the lion relief on the cliff.
+  scene.add(await createLionStop(ctx.tier));
+  await yieldToBrowser();
+
+  // Stop 3: the community campfire (with its light: the light stays in the scene, only its intensity changes).
+  const camp = await createCampStop(ctx.tier, ctx.renderer.capabilities.getMaxAnisotropy());
+  scene.add(camp.group);
+  await yieldToBrowser();
+
+  scene.add(createScatter(ctx.tier));
+  await yieldToBrowser();
+
+  // Lights: the sun (shadows on the high tier), a hemisphere fill that tints the shade with the sky.
+  const sun = new DirectionalLight(0xffffff, 3);
+  sun.castShadow = high;
+  if (high) {
+    ctx.renderer.shadowMap.enabled = true;
+    sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+    const cam = sun.shadow.camera;
+    cam.left = cam.bottom = -SHADOW_HALF;
+    cam.right = cam.top = SHADOW_HALF;
+    cam.near = 40;
+    cam.far = 260;
+    cam.updateProjectionMatrix();
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.05;
+  }
+  const hemi = new HemisphereLight(0xffffff, 0x222222, 1);
+  scene.add(sun, sun.target, hemi);
+
+  const flight = createFlight(camera, {
+    reduced: () => ctx.reduced,
+    pointer: high && matchMedia('(pointer: fine)').matches,
+    fov: FOV,
+  });
+
+  const lightDirection = new Vector3();
+  const sunRight = new Vector3();
+  const sunUp = new Vector3();
+  const focus = new Vector3();
+  let shadowsOn = high;
+
+  /** Moves the shadow window with the focus, snapped to whole shadow-map texels so edges do not shimmer. */
+  function placeSun(): void {
+    focus.copy(flight.state.focus);
+    sunRight.set(-lightDirection.z, 0, lightDirection.x).normalize();
+    sunUp.crossVectors(lightDirection, sunRight).normalize();
+    const texel = (SHADOW_HALF * 2) / SHADOW_MAP;
+    const px = focus.dot(sunRight);
+    const py = focus.dot(sunUp);
+    focus.addScaledVector(sunRight, Math.round(px / texel) * texel - px).addScaledVector(sunUp, Math.round(py / texel) * texel - py);
+    sun.target.position.copy(focus);
+    sun.position.copy(focus).addScaledVector(lightDirection, 150);
+    sun.target.updateMatrixWorld();
+  }
+
+  const handle: SceneHandle = {
+    scene,
+    camera,
+    update(t, dt) {
+      if (!flight.update(t, dt)) return false;
+      const a = flight.state.atmosphere;
+      serpent.update(t, ctx.reduced);
+      camp.setFire(a.fire, t);
+      camp.update(t, ctx.reduced);
+      sky.update(camera, a, t);
+
+      // Light direction: the real sun while it is up, a low "sky glow" direction once it has set.
+      const lit = Math.max(a.sunElevation, 5) * MathUtils.DEG2RAD;
+      lightDirection.set(SUN_HORIZONTAL.x * Math.cos(lit), Math.sin(lit), SUN_HORIZONTAL.z * Math.cos(lit));
+      sun.color.copy(a.sunColor);
+      sun.intensity = a.sunIntensity;
+      hemi.color.copy(a.hemiSky);
+      hemi.groundColor.copy(a.hemiGround);
+      hemi.intensity = a.hemiIntensity;
+      (scene.fog as FogExp2).color.copy(a.fogColor);
+      (scene.fog as FogExp2).density = a.fogDensity;
+      ctx.renderer.toneMappingExposure = a.exposure;
+      if (shadowsOn) {
+        sun.castShadow = a.sunIntensity > 0.8;
+        placeSun();
+      } else {
+        sun.position.copy(lightDirection).multiplyScalar(150);
+      }
+      return true;
+    },
+    resize(width, height, pixelRatio) {
+      flight.resize(width, height);
+      sky.setPixelRatio(pixelRatio);
+    },
+    bloom: () => flight.state.atmosphere.bloom,
+    flight, // exposed for debugging through `window.__pl3d.world.handle().flight.holds`
+    degrade(level) {
+      if (level >= 2) {
+        shadowsOn = false;
+        sun.castShadow = false;
+        ctx.renderer.shadowMap.enabled = false;
+      }
+    },
+    dispose() {
+      flight.dispose();
+    },
+  };
+  return handle;
+};

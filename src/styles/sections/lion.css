@@ -35,14 +35,9 @@
 }
 .lion-art { position: relative; }
 .lion-art .lion-mark { width: 78%; transition: opacity 600ms ease; }
-/* 3D mode (src/scripts/3d/lion-scene.ts): the canvas replaces the lion mark, which stays in the DOM for assistive tech.
-   The scene turns by itself, so the circle only scales (no tilt) and clips the canvas. Desktop, motion allowed. */
-.lion-art.is-3d { overflow: hidden; }
-.lion-art.is-3d .lion-mark { opacity: 0; }
-@media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
-  .lion-art.is-3d { transform: scale(var(--lsc, .8)); }
-}
 .lion-copy { opacity: var(--lt, 0); transform: translateY(calc((1 - var(--lt, 0)) * 50px)); }
+/* Without JS nothing sets `--lt`: show the copy. */
+@media (scripting: none) { .lion-copy { opacity: 1; transform: none; } }
 .lion-copy .hl { background: var(--ink); color: var(--yellow); }
 .lion-copy h2 { font-size: 58px; line-height: .95; letter-spacing: -.035em; text-transform: uppercase; }
 .lion-copy p { font-size: 20px; line-height: 1.6; margin: 26px 0 0; max-width: 540px; }

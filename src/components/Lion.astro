@@ -1,7 +1,8 @@
 ---
 // Lion: pinned panel where a yellow circle grows, the lion straightens and the copy fades in.
-// With WebGL a three.js canvas (extruded Gadsden snake over a lion silhouette, src/scripts/3d/lion-scene.ts) is added
-// inside .lion-art; the CSS lion mark is the static fallback and stays in the DOM.
+// With WebGL (`.has-3d`) the lion is the relief carved in the cliff of the persistent 3D scene
+// (src/scripts/3d/lion-scene.ts): `.lion-art` becomes a spacer, the circle is hidden and the copy is a panel that
+// fades in while the camera holds on the carving. The CSS lion mark stays in the DOM (static fallback, alt text).
 ---
 
 <section class="lion-sec" aria-labelledby="lion-title">
@@ -24,14 +25,12 @@
 
 <script>
   import { clamp, onFrame, sectionProgress } from '../scripts/frame';
-  import { mount3D } from '../scripts/3d/runtime';
 
+  const root = document.documentElement;
   const section = document.querySelector<HTMLElement>('.lion-sec');
   const bg = section?.querySelector<HTMLElement>('.lion-bg');
   const art = section?.querySelector<HTMLElement>('.lion-art');
   const copy = section?.querySelector<HTMLElement>('.lion-copy');
-
-  if (art) void mount3D(art, () => import('../scripts/3d/lion-scene'), 'lion');
 
   if (section && bg && art && copy) {
     onFrame(() => {
@@ -39,7 +38,9 @@
       bg.style.setProperty('--c', `${5 + l * 110}%`);
       art.style.setProperty('--lr', `${-8 + l * 8}deg`);
       art.style.setProperty('--lsc', String(0.8 + l * 0.2));
-      copy.style.setProperty('--lt', String(clamp((l - 0.45) * 2.5)));
+      // 3D: the copy appears once the camera has settled on the carving and leaves before the flight to the camp
+      const p = sectionProgress(section);
+      copy.style.setProperty('--lt', String(root.classList.contains('has-3d') ? clamp((p - 0.07) * 9) * clamp((0.72 - p) * 9) : clamp((l - 0.45) * 2.5)));
     });
   }
 </script>

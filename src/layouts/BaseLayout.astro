@@ -3,6 +3,7 @@ import '../styles/global.css';
 import brandFont from '../assets/fonts/montserrat-bold.ttf?url';
 import textFont from '../assets/fonts/montserrat-text-variable.woff2?url';
 import ScrollProgress from '../components/ScrollProgress.astro';
+import World3D from '../components/World3D.astro';
 import { withBase } from '../lib/url';
 
 interface Props {
@@ -30,6 +31,7 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
   <body>
     <a class="skip" href="#contenido">Saltar al contenido</a>
     <ScrollProgress />
+    <World3D />
     <slot />
   </body>
 </html>
