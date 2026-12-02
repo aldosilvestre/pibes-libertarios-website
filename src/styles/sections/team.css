@@ -150,9 +150,18 @@
 }
 .m-back .m-name { font-size: 14px; color: var(--on-dark); }
 
+/* The hover flip is keyed on the <li> (its box never moves) so the pointer tilt below cannot make it flicker. */
 @media (hover: hover) and (pointer: fine) {
-  .member:not(.is-flipped):hover .m-front { transform: rotateY(-180deg); }
-  .member:not(.is-flipped):hover .m-back { transform: rotateY(0); }
+  .members li:hover > .member:not(.is-flipped) .m-front { transform: rotateY(-180deg); }
+  .members li:hover > .member:not(.is-flipped) .m-back { transform: rotateY(0); }
+}
+
+/* Subtle 3D tilt towards the pointer (--rx / --ry set by the script in Team.astro). */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .member {
+    transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    transition: transform 180ms var(--ease-out);
+  }
 }
 
 @media (max-width: 900px) {

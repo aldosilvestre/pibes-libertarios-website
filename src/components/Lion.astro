@@ -1,5 +1,7 @@
 ---
 // Lion: pinned panel where a yellow circle grows, the lion straightens and the copy fades in.
+// With WebGL a three.js canvas (extruded Gadsden snake over a lion silhouette, src/scripts/3d/lion-scene.ts) is added
+// inside .lion-art; the CSS lion mark is the static fallback and stays in the DOM.
 ---
 
 <section class="lion-sec" aria-labelledby="lion-title">
@@ -22,11 +24,14 @@
 
 <script>
   import { clamp, onFrame, sectionProgress } from '../scripts/frame';
+  import { mount3D } from '../scripts/3d/runtime';
 
   const section = document.querySelector<HTMLElement>('.lion-sec');
   const bg = section?.querySelector<HTMLElement>('.lion-bg');
   const art = section?.querySelector<HTMLElement>('.lion-art');
   const copy = section?.querySelector<HTMLElement>('.lion-copy');
+
+  if (art) void mount3D(art, () => import('../scripts/3d/lion-scene'), 'lion');
 
   if (section && bg && art && copy) {
     onFrame(() => {
