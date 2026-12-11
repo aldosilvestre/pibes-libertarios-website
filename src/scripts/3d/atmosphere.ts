@@ -53,8 +53,9 @@ export const ATMOSPHERES: Atmosphere[] = [
   { sunElevation: 5, exposure: 0.84, sunColor: 0xffa35c, sunIntensity: 4.7, hemiSky: 0x8a8fc6, hemiGround: 0x7a4232, hemiIntensity: 0.8,
     fogColor: 0xcf9b8a, fogDensity: 0.0036, turbidity: 12, rayleigh: 1.2, mie: 0.009, dusk: 0.42, stars: 0, clouds: 0.9, cloudLit: 0xff9474, cloudShade: 0x70446c, fire: 0, glare: 2.2, bloom: 0.5 },
   // 4 lion, quebrada: the low golden sun rakes the carved wall from the left (a little higher here, so on the steep
-  // wall the light comes level, never from below); a natural, not orange, golden light and a cool sky fill
-  { sunElevation: 6, exposure: 0.84, sunColor: 0xffc28c, sunIntensity: 4.6, hemiSky: 0x8f9ad2, hemiGround: 0x5f463a, hemiIntensity: 0.82,
+  // wall the light comes level or slightly from above, never from below); a natural, not orange, golden light and a
+  // weaker cool sky fill, so the shadow sides of the carving's forms stay dark enough to read (S16)
+  { sunElevation: 8, exposure: 0.84, sunColor: 0xffc28c, sunIntensity: 5, hemiSky: 0x8f9ad2, hemiGround: 0x5f463a, hemiIntensity: 0.68,
     fogColor: 0xc9988c, fogDensity: 0.0032, turbidity: 11, rayleigh: 1.2, mie: 0.008, dusk: 0.46, stars: 0, clouds: 0.9, cloudLit: 0xff9a78, cloudShade: 0x69406e, fire: 0, glare: 2.2, bloom: 0.4 },
   // 5 community: blue hour, the fire carries the scene
   { sunElevation: -1, exposure: 0.7, sunColor: 0x7d86d8, sunIntensity: 0.35, hemiSky: 0x5e6bb4, hemiGround: 0x2a1c2c, hemiIntensity: 0.9,

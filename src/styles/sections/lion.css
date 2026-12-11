@@ -70,3 +70,8 @@
   .lion-bg { clip-path: none; }
   .lion-art { transform: none; }
 }
+/* Phones with the 3D landscape: the same bottom padding as with motion, so the carved lion the camera holds on sits
+   between the header and the copy panel just as it does then (src/scripts/3d/flight.ts frames it there). */
+@media (prefers-reduced-motion: reduce) and (max-width: 560px) {
+  .has-3d .lion-pin { padding-bottom: 64px; }
+}

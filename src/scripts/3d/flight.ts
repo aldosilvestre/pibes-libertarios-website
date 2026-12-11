@@ -68,7 +68,9 @@ export const STOPS: Stop[] = [
   { selector: '.manifesto', label: 'manifesto', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
   { selector: '.team', label: 'team', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
   { selector: '.posts', label: 'posts', hold: pinned(0.25, 0.55), frame: { wide: [0, 0], narrow: [0, 0] } },
-  { selector: '.lion-sec', label: 'lion', hold: pinned(0.08, 0.5), frame: { wide: [-0.2, 0, 0.92], narrow: [-0.05, 0.2, 1.05] } },
+  // lion: the whole carved panel left of the copy (desktop), or between the header and the copy and clear of the place
+  // tab (phones, S16)
+  { selector: '.lion-sec', label: 'lion', hold: pinned(0.08, 0.5), frame: { wide: [-0.225, -0.04, 1], narrow: [0.01, 0.1741, 0.92] } },
   { selector: '.community', label: 'community', hold: (t, _h, vh) => [t - 0.5 * vh, Infinity], frame: { wide: [0, 0.1, 0.95], narrow: [0, 0.2] } },
 ];
 

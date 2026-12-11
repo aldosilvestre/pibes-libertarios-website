@@ -1,22 +1,42 @@
 /**
- * Lion stop (odd/tasks/threejs-gsap.md S13): the brand's roaring lion carved in a sheer sandstone wall of the quebrada,
- * on the east side of the amphitheatre the lion stop's camera looks across.
+ * Lion stop (odd/tasks/threejs-gsap.md S13, S16): the brand's roaring lion (Milei's maned lion) carved in a sheer
+ * sandstone wall of the quebrada, on the east side of the amphitheatre the lion stop's camera looks across.
  *
  *  - the relief is sculpted from `src/assets/brand/lion-mask.png` by `./lion-relief`: a rounded head mass with a crisp
- *    chisel cut, the face standing proud of the mane (brow ridge, deep-set eye with a drilled pupil, broad muzzle and
- *    nose, cheek, jaw), thick locks sweeping back, the open mouth a deep cavity with the fangs standing out
- *  - the carving sits on a dressed panel with a weathered, irregular outline that sinks back into the cliff; the panel's
- *    heights (relief, grain, chisel strokes, pitting) are one field: the mesh follows it at its own resolution and a
- *    texture carries its full detail (normals, ambient occlusion of the recesses, the carving's mask) to the shader
+ *    chisel cut; the face standing well proud of the mane behind a deep channel (heavy brow, almond eye with a drilled
+ *    pupil and a catch-light boss, nose leather with a drilled nostril, whisker pad, strong jaw and chin); the open
+ *    mouth a deep cavity with the upper and lower fangs standing out; the mane a few bold locks that follow the
+ *    artwork's spikes, with a ruff of shorter tufts lying over them round the face
+ *  - the carving fills most of a dressed panel with a weathered, irregular outline that sinks back into the cliff; the
+ *    panel's heights (relief, and only round the carving: grain, chisel strokes, pitting) are one field: the mesh
+ *    follows it at its own resolution and a texture carries its full detail (normals, ambient occlusion of the
+ *    recesses, the carving's and the face's masks) to the shader
  *  - photoreal stone: the shared rock shader with the quebrada's beds round it, muted on the panel; the carving itself
  *    is one thick bed of pale salmon sandstone with laminations and iron mottling, dust on what faces up, desert
- *    varnish streaking down, a few lichen crusts, soot-dark cavities. Matte (Lambert): sandstone has no useful specular
- *  - light: the low golden sun rakes it from the left (`../atmosphere`, stop 4); a warm lamp follows the cursor across the
- *    carving (on touch screens it drifts with the scroll and the tilt). It does not fade in (S14): it slides in from
+ *    varnish streaking down, a few lichen crusts, soot-dark cavities. Matte (Lambert): sandstone has no useful specular.
+ *    `refineCarving` tunes the shared shader for the carving: it is dressed (a quarter of the grain bump, broad
+ *    mottling instead of fine speckle, hardly any lichen: the high-frequency noise stays on the rock round it), the face
+ *    is the freshest stone and the mane a little darker, and the recesses darker still, so the forms read from far away
+ *    and on a phone
+ *  - light: the low golden sun rakes it from the left (`../atmosphere`, stop 4); a warm lamp from the right follows the
+ *    cursor across the carving (without a cursor it wanders over the face with the scroll, the tilt and the time). It does not fade in (S14): it slides in from
  *    beside the panel as the camera arrives, at full strength; reduced motion = one fixed raking light
- *  - tier 'low' (phones): half the texture resolution, a quarter of the vertices, no shadows
+ *  - tier 'low' (phones): two thirds of the texture resolution (still about a texel per screen pixel on a phone, so the
+ *    face stays sharp), a coarser mesh, no shadows
  */
-import { BufferAttribute, BufferGeometry, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, RGBAFormat, UnsignedByteType, Vector3 } from 'three';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
+  type MeshLambertMaterial,
+  RGBAFormat,
+  UnsignedByteType,
+  Vector3,
+} from 'three';
 import lionMaskUrl from '../../assets/brand/lion-mask.png?url';
 import { CLIFF, cliffPlane } from './field';
 import type { StopFrame } from './hero-scene';
@@ -32,8 +52,8 @@ const pits = createNoise(97);
 
 /** The artwork's size in pixels (its aspect sets the carving's). */
 const ART = { w: 894, h: 1068 } as const;
-const PANEL = { w: 40, h: 43 }; // world units across / along the slope
-const LION = { w: 25.5, h: (25.5 * ART.h) / ART.w, v: 0.6 }; // the carving, and how far above the panel's centre
+const PANEL = { w: 33, h: 37 }; // world units across / along the slope (a narrow margin: the lion fills it)
+const LION = { w: 26, h: (26 * ART.h) / ART.w, v: 0.2 }; // the carving, and how far above the panel's centre
 const LION_STOP = 4;
 /** Lets the browser paint between the heavy steps. */
 const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -50,6 +70,46 @@ export const wall = (() => {
   const centre = new Vector3(cx, cliffPlane(cx), CLIFF.z).addScaledVector(n, 1.9);
   return { u, v, n, centre };
 })();
+
+/**
+ * The carving's look on top of the shared rock shader (`createRockMaterial` in `./terrain`): its own program. The
+ * texture's alpha carries the carving (0 → 0.5) and its face (0.5 → 1).
+ */
+function refineCarving(material: MeshLambertMaterial): void {
+  const patches: Array<[string, string]> = [
+    [
+      'float head = gCarve.a;',
+      `float head = clamp(gCarve.a * 2.0, 0.0, 1.0);
+          float face = clamp(gCarve.a * 2.0 - 1.0, 0.0, 1.0);
+          gRockHeight *= 1.0 - 0.75 * head; // dressed: most of the grain and the tool marks stay on the rock round it`,
+    ],
+    // faint laminations and broad mottling: fine speckle (and close stripes, which read as wood) turn to noise at a
+    // distance
+    [
+      'stone *= 1.0 + 0.035 * sin(lam * 6.2832) + 0.06 * (vn(p.zy * 1.7) - 0.5);',
+      'stone *= 1.0 + 0.012 * sin(lam * 3.1416) + 0.07 * (vn(p.zy * 0.45) - 0.5) + 0.03 * (vn(p.zy * 2.3 + 5.0) - 0.5);',
+    ],
+    [
+      'diffuseColor.rgb = mix(diffuseColor.rgb, stone, head * 0.94);',
+      `diffuseColor.rgb = mix(diffuseColor.rgb, stone, head * 0.96);
+          // the face is the freshest stone; the mane, more sheltered, has taken a little more varnish
+          diffuseColor.rgb *= 1.0 + head * (0.12 * face - 0.1 * (1.0 - face));`,
+    ],
+    ['lichen * 0.6);', 'lichen * 0.6 * (1.0 - 0.85 * head));'],
+    // deeper soot in the recesses: the locks' grooves, the channel round the face, the eye and the mouth
+    ['diffuseColor.rgb *= mix(0.32, 1.0, gCarve.b);', 'diffuseColor.rgb *= mix(0.2, 1.0, pow(gCarve.b, 1.4));'],
+  ];
+  const compile = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey.bind(material);
+  material.onBeforeCompile = (shader, renderer) => {
+    compile(shader, renderer);
+    for (const [from, to] of patches) {
+      if (shader.fragmentShader.includes(from)) shader.fragmentShader = shader.fragmentShader.replace(from, to);
+      else console.warn(`[3d] lion carving: shader line not found: ${from}`);
+    }
+  };
+  material.customProgramCacheKey = () => `lion-carving:${key()}`;
+}
 
 /** The mask's alpha at `w` × `h` samples (row 0 at the top). */
 async function loadMask(w: number, h: number): Promise<Float32Array> {
@@ -76,7 +136,7 @@ export interface LionStop {
 export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionStop> {
   const high = tier === 'high';
   /** World units per sample of the panel's height field (and of its detail texture). */
-  const texel = high ? 0.068 : 0.13;
+  const texel = high ? 0.068 : 0.1;
   const tw = Math.round(PANEL.w / texel);
   const th = Math.round(PANEL.h / texel);
   const lw = Math.round(LION.w / texel);
@@ -87,6 +147,8 @@ export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionSt
   // --- the panel's height field, rows from the bottom (texture order) ------------------------------------------
   const field = new Float32Array(tw * th);
   const head = new Float32Array(tw * th);
+  const face = new Float32Array(tw * th);
+  const cavity = new Float32Array(tw * th);
   /** Relief sample (bilinear) at panel coordinates, 0 outside the carving's box. */
   const sample = (values: Float32Array, u: number, v: number): number => {
     const fx = (u / LION.w + 0.5) * (lw - 1);
@@ -114,20 +176,24 @@ export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionSt
       const pu = Math.abs(u) / (PANEL.w / 2);
       const pv = Math.abs(v) / (PANEL.h / 2);
       const e = (pu ** 6 + pv ** 6) ** (1 / 6) + 0.05 * noise(u * 0.22, v * 0.22) + 0.02 * noise(u * 0.9, v * 0.9);
-      const rim = -3.6 * smoothstep(0.82, 1, e);
+      const rim = -3.6 * smoothstep(0.86, 1, e);
       const carved = sample(relief.height, u, v);
       const mask = sample(relief.head, u, v);
       const grain = 0.1 * noise(u * 0.9, v * 0.9) + 0.035 * noise(u * 4.2 + 5, v * 4.2);
-      // weathering: the stone is pitted, more on the carving's exposed surfaces
-      const pit = -0.09 * smoothstep(0.35, 0.8, pits(u * 2.3, v * 2.3)) * (0.4 + 0.6 * mask);
-      field[j * tw + i] = rim + (grain + chisel(u, v)) * (1 - 0.7 * mask) + carved + pit;
+      // weathering: the panel round the carving is pitted; the carving is dressed smooth (fine noise would only turn
+      // into speckle from the camera), with a broad unevenness of the stone left on it
+      const pit = -0.09 * smoothstep(0.35, 0.8, pits(u * 2.3, v * 2.3)) * (1 - mask);
+      const swell = 0.06 * noise(u * 0.32 + 3.1, v * 0.32 - 1.7) * mask;
+      field[j * tw + i] = rim + (grain + chisel(u, v)) * (1 - 0.94 * mask) + carved + pit + swell;
       head[j * tw + i] = mask;
+      face[j * tw + i] = sample(relief.face, u, v);
+      cavity[j * tw + i] = sample(relief.cavity, u, v);
     }
   }
   await yieldToBrowser();
 
   // --- detail texture: normal along u / v, ambient occlusion, the carving's mask ---------------------------------
-  const occlusion = gridOcclusion(field, tw, th, texel, high ? [2, 5, 11, 24] : [1, 3, 6, 12]);
+  const occlusion = gridOcclusion(field, tw, th, texel, high ? [2, 5, 11, 24] : [1, 3, 7, 16]);
   await yieldToBrowser();
   const data = new Uint8Array(tw * th * 4);
   const at = (i: number, j: number) => field[Math.min(th - 1, Math.max(0, j)) * tw + Math.min(tw - 1, Math.max(0, i))];
@@ -139,8 +205,8 @@ export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionSt
       const o = (j * tw + i) * 4;
       data[o] = Math.round((nx * inv * 0.5 + 0.5) * 255);
       data[o + 1] = Math.round((ny * inv * 0.5 + 0.5) * 255);
-      data[o + 2] = Math.round(Math.min(1, occlusion[j * tw + i]) * 255);
-      data[o + 3] = Math.round(Math.min(1, head[j * tw + i]) * 255);
+      data[o + 2] = Math.round(Math.min(1, occlusion[j * tw + i]) * (1 - 0.85 * cavity[j * tw + i]) * 255);
+      data[o + 3] = Math.round(Math.min(1, 0.5 * head[j * tw + i] + 0.5 * Math.min(head[j * tw + i], face[j * tw + i])) * 255);
     }
   }
   const map = new DataTexture(data, tw, th, RGBAFormat, UnsignedByteType);
@@ -151,7 +217,7 @@ export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionSt
   map.needsUpdate = true;
 
   // --- the mesh: a grid on the wall following the same heights -----------------------------------------------
-  const cell = high ? 0.17 : 0.34;
+  const cell = high ? 0.17 : 0.26;
   const nu = Math.round(PANEL.w / cell) + 1;
   const nv = Math.round(PANEL.h / cell) + 1;
   const du = PANEL.w / (nu - 1);
@@ -203,11 +269,11 @@ export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionSt
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new BufferAttribute(normals, 3));
   // the rim and the larger recesses catch less sky (the texture carries the fine ones)
-  geometry.setAttribute('aAO', new BufferAttribute(gridOcclusion(heights, nu, nv, cell, high ? [6, 14] : [3, 7]), 1));
+  geometry.setAttribute('aAO', new BufferAttribute(gridOcclusion(heights, nu, nv, cell, high ? [6, 14] : [4, 9]), 1));
   geometry.setIndex(new BufferAttribute(index, 1));
   geometry.computeBoundingSphere();
 
-  const sweep: SweepLight = { uSweepView: { value: new Vector3() }, uSweepColor: { value: new Color(0, 0, 0) }, uSweepRange: { value: 10 } };
+  const sweep: SweepLight = { uSweepView: { value: new Vector3() }, uSweepColor: { value: new Color(0, 0, 0) }, uSweepRange: { value: 13 } };
   const material = createRockMaterial({
     bump: 2.5,
     detail: 0.4,
@@ -225,6 +291,7 @@ export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionSt
       size: [tw * texel, th * texel],
     },
   });
+  refineCarving(material);
   const mesh = new Mesh(geometry, material);
   mesh.castShadow = high;
   mesh.receiveShadow = high;
@@ -235,7 +302,8 @@ export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionSt
   const ray = new Vector3();
   const hit = new Vector3();
   const lamp = new Vector3();
-  const REST = { u: -PANEL.w * 0.16, v: PANEL.h * 0.12 };
+  /** Where the lamp rests (reduced motion) and wanders round without a cursor: on the face, which must read first. */
+  const REST = { u: PANEL.w * 0.12, v: PANEL.h * 0.02 };
   /** Where the lamp waits beside the panel (off the stone) until the camera arrives. */
   const OFF = -PANEL.w * 0.95;
   let su = OFF;
@@ -271,8 +339,8 @@ export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionSt
           }
         }
         // … otherwise the lamp drifts with the scroll travel and a slow idle wander
-        const driftU = Math.sin(input.travel * 2.4 + time * 0.22) * PANEL.w * 0.28;
-        const driftV = Math.cos(input.travel * 1.5 + time * 0.16) * PANEL.h * 0.18;
+        const driftU = REST.u + Math.sin(input.travel * 2.4 + time * 0.22) * PANEL.w * 0.17;
+        const driftV = REST.v + Math.cos(input.travel * 1.5 + time * 0.16) * PANEL.h * 0.13;
         const tu = Math.max(-PANEL.w * 0.45, Math.min(PANEL.w * 0.45, pu * input.steer + driftU * (1 - input.steer)));
         const tv = Math.max(-PANEL.h * 0.45, Math.min(PANEL.h * 0.45, pv * input.steer + driftV * (1 - input.steer)));
         // the lamp enters by motion: while the camera approaches it slides in from beside the panel (no fade)
@@ -283,10 +351,12 @@ export async function createLionStop(tier: Tier, anisotropy = 1): Promise<LionSt
         sv += (tv - sv) * k;
         strength = 1 + 0.5 * input.energy;
       }
-      // the lamp sits up and to the left of its spot, close to the stone, so it rakes across the relief
-      lamp.copy(wall.centre).addScaledVector(wall.u, su - 6).addScaledVector(wall.v, sv + 3).addScaledVector(wall.n, 5);
+      // the lamp sits up and to the right of its spot, close to the stone, so it rakes across the relief from the side
+      // the sun does not reach: the lion faces right, into it, and the front of the face (brow, eye, nose, fangs, chin)
+      // catches its light while the sun picks out the mane
+      lamp.copy(wall.centre).addScaledVector(wall.u, su + 5).addScaledVector(wall.v, sv + 3.5).addScaledVector(wall.n, 5);
       sweep.uSweepView.value.copy(lamp).applyMatrix4(camera.matrixWorldInverse);
-      sweep.uSweepColor.value.copy(LAMP).multiplyScalar(strength * 2.2);
+      sweep.uSweepColor.value.copy(LAMP).multiplyScalar(strength * 1.6);
     },
     dispose() {
       map.dispose();

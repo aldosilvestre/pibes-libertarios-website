@@ -1,21 +1,27 @@
 /*
  * Place labels of the 3D journey (src/components/PlaceLabels.astro, src/scripts/motion/places.ts): a small ink chip
- * under the header, on the left, naming the place of Salta the camera flies through. Only with the 3D landscape
- * (`.has-3d`); the script slides and wipes them in and out (clip-path + transform, never opacity). Without the script
- * the first one (the city, where the page opens) is the one shown. Yellow and white on ink: ≥ 15:1.
+ * naming the place of Salta the camera flies through. Only with the 3D landscape (`.has-3d`); the script slides and
+ * wipes them in and out (clip-path + transform, never opacity). Without the script the first one (the city, where the
+ * page opens) is the one shown. Yellow and white on ink: ≥ 15:1.
+ *
+ * Where it sits keeps it off the copy and off the carved lion (odd/tasks/threejs-gsap.md S16):
+ *  - desktop: under the header on the right, clear of the hero card (left) and of the lion's panel (left of the copy)
+ *  - tablets: on the left of the landscape window above the stacked cards, under the hero's "viva la libertad" stamp
+ *  - phones: a narrow vertical tab on the left edge of the screen (also under the stamp), so the lion's panel (framed
+ *    beside it by the flight, src/scripts/3d/flight.ts) and the hero card below it keep the whole width
  */
 .place-labels { display: none; }
 .has-3d .place-labels {
   display: block;
   position: fixed;
-  left: 24px;
+  right: 24px;
   top: 90px;
   z-index: 40;
   pointer-events: none;
 }
 .place-label {
   position: absolute;
-  left: 0;
+  right: 0;
   top: 0;
   display: flex;
   align-items: center;
@@ -35,13 +41,28 @@
 }
 .place-label + .place-label { visibility: hidden; }
 .place-step {
-  padding-right: 10px;
-  border-right: 1px solid rgba(255, 255, 255, .35);
+  padding-inline-end: 10px;
+  border-inline-end: 1px solid rgba(255, 255, 255, .35);
   color: var(--yellow);
 }
 
-/* Phones and tablets: just under the header, in the corner of the landscape window above each panel. */
+/* Tablets: in the corner of the landscape window above each panel, below the hero's stamp (hero.css: 16px into it). */
 @media (max-width: 900px) {
-  .has-3d .place-labels { left: 12px; top: 86px; }
-  .place-label { font-size: 11px; padding: 7px 12px 7px 9px; }
+  .has-3d .place-labels { right: auto; left: 12px; top: 132px; }
+  .place-label { right: auto; left: 0; font-size: 11px; padding: 7px 12px 7px 9px; }
+}
+
+/* Phones: the chip turns into a vertical tab on the left edge of the screen, read from top to bottom. */
+@media (max-width: 560px) {
+  .has-3d .place-labels { left: 0; top: 132px; }
+  .place-label {
+    writing-mode: vertical-rl;
+    gap: 8px;
+    padding: 10px 5px 12px;
+    font-size: 10px;
+    letter-spacing: .14em;
+    border-radius: 0 6px 6px 0;
+    box-shadow: 2px 2px 0 var(--yellow);
+  }
+  .place-step { padding-inline-end: 8px; }
 }
