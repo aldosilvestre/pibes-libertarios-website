@@ -62,23 +62,27 @@ const external = { target: '_blank', rel: 'noopener noreferrer' };
 </section>
 
 <script>
-  // Staggered reveal of the featured channels (CSS shows them directly on touch / reduced motion).
-  const cards = [...document.querySelectorAll<HTMLElement>('.channel')];
+  // GSAP: heading words, then the featured channels, "Más canales" and social pills enter in staggered groups as
+  // they scroll in; channel cards lift on hover (fine pointers). Reduced motion / no JS: static and visible.
+  import { liftOnHover } from '../scripts/motion/dom/pointer';
+  import { batchIn, handBack, headIn, playOnEnter, whenMotion } from '../scripts/motion/dom/reveal';
 
-  if (!('IntersectionObserver' in window)) {
-    cards.forEach((c) => c.classList.add('in'));
-  } else {
-    const io = new IntersectionObserver(
-      (entries) =>
-        entries.forEach((e) => {
-          if (!e.isIntersecting) return;
-          const card = e.target as HTMLElement;
-          card.style.transitionDelay = `${(cards.indexOf(card) % 4) * 0.1}s`;
-          card.classList.add('in');
-          io.unobserve(card);
-        }),
-      { threshold: 0.2 },
-    );
-    cards.forEach((c) => io.observe(c));
+  const section = document.querySelector<HTMLElement>('.community');
+
+  if (section) {
+    const channels = [...section.querySelectorAll<HTMLElement>('.channel')];
+    liftOnHover(channels, { lift: 6, icon: '.ic', nudge: '.go' });
+
+    whenMotion((context) => {
+      const head = section.querySelector<HTMLElement>('.c-head');
+      const lede = head?.querySelector('p');
+      const more = [...section.querySelectorAll('.more-title, .more li')];
+      const socials = [...section.querySelectorAll('.socials a')];
+      if (head) playOnEnter(headIn({ title: head.querySelector<HTMLElement>('h2'), rest: [lede] }), head);
+      batchIn(channels, context, { y: 40, stagger: 0.1 });
+      batchIn(more, context, { y: 20, stagger: 0.05 });
+      batchIn(socials, context, { y: 16, stagger: 0.05 });
+      return handBack(lede, channels, more, socials);
+    });
   }
 </script>

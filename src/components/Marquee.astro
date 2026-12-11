@@ -10,18 +10,9 @@ const loop = [...marqueePhrases, ...marqueePhrases];
 </div>
 
 <script>
-  import { onFrame } from '../scripts/frame';
+  // GSAP drift that follows the scroll velocity (speed, direction, skew): src/scripts/motion/dom/marquee.ts.
+  import { marquee } from '../scripts/motion/dom/marquee';
 
-  const track = document.querySelector<HTMLElement>('.marquee-track');
-
-  if (track) {
-    let x = 0;
-    onFrame(({ vel }) => {
-      // Constant drift that speeds up with scroll velocity; wraps after one copy of the phrases.
-      x -= 1 + Math.abs(vel) * 0.5;
-      const half = track.scrollWidth / 2;
-      if (-x > half) x += half;
-      track.style.transform = `translateX(${x}px)`;
-    });
-  }
+  const root = document.querySelector<HTMLElement>('.marquee');
+  if (root) marquee(root);
 </script>

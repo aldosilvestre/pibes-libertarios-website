@@ -55,6 +55,8 @@
   justify-content: flex-end;
   padding: 36px;
   box-shadow: 10px 10px 0 var(--yellow), 10px 10px 0 2px var(--ink);
+  /* hover lift (GSAP eases --lift on fine pointers); `translate` leaves `transform` to the entrance tween */
+  translate: 0 var(--lift, 0px);
 }
 .post .bgicon { position: absolute; inset: 0; display: grid; place-items: center; opacity: .9; }
 .post .bgicon svg { width: 80%; height: auto; }

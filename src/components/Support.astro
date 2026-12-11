@@ -14,13 +14,19 @@ const external = { target: '_blank', rel: 'noopener noreferrer' };
         Salta.
       </p>
       <div class="actions">
-        <a class="btn btn-lg" href={cafecito.href} {...external}>{cafecito.label}</a>
+        <a class="btn btn-lg" href={cafecito.href} {...external} data-magnetic="0.3">{cafecito.label}</a>
       </div>
       <p class="mp-label">O aportá por Mercado Pago</p>
       <div class="mp">
         {
           mercadoPago.map((link) => (
-            <a class="chip" href={link.href} {...external} aria-label={`Aportar $${link.amount} por Mercado Pago`}>
+            <a
+              class="chip"
+              href={link.href}
+              {...external}
+              aria-label={`Aportar $${link.amount} por Mercado Pago`}
+              data-magnetic="0.2"
+            >
               {`$${link.amount}`}
             </a>
           ))
@@ -29,3 +35,26 @@ const external = { target: '_blank', rel: 'noopener noreferrer' };
     </div>
   </div>
 </section>
+
+<script>
+  // GSAP: the title words rise, then the copy, the Cafecito button and the Mercado Pago chips follow; the buttons are
+  // magnetic on fine pointers. Reduced motion / no JS: static and visible.
+  import { magnetic } from '../scripts/motion/dom/pointer';
+  import { handBack, headIn, itemsIn, playOnEnter, whenMotion } from '../scripts/motion/dom/reveal';
+
+  const section = document.querySelector<HTMLElement>('.support');
+  const inner = section?.querySelector<HTMLElement>('.inner');
+
+  if (section && inner) {
+    magnetic(section.querySelectorAll<HTMLElement>('[data-magnetic]'));
+
+    whenMotion(() => {
+      const rest = [...section.querySelectorAll('.inner > div > p, .actions')];
+      const chips = section.querySelectorAll('.chip');
+      const intro = headIn({ title: section.querySelector<HTMLElement>('h2'), rest });
+      intro.add(itemsIn(chips, { y: 14, stagger: 0.05, duration: 0.5 }), '-=0.45');
+      playOnEnter(intro, inner, 'top 78%');
+      return handBack(rest, chips);
+    });
+  }
+</script>

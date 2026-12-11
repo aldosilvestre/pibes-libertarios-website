@@ -24,8 +24,8 @@ const hasExamples = members.some((m) => m.example);
     }
     <ul class="members">
       {
-        members.map((member, i) => (
-          <li style={`--d:${i % 3}`}>
+        members.map((member) => (
+          <li>
             <button class="member" type="button" aria-pressed="false">
               <span class="m-face m-front">
                 {member.photo ? (
@@ -56,9 +56,11 @@ const hasExamples = members.some((m) => m.example);
 </section>
 
 <script>
-  // Tap / click / keyboard flip (hover flip on fine pointers is pure CSS) + staggered reveal + pointer tilt.
-  import { reduceMotion } from '../scripts/frame';
+  // Tap / click / keyboard flip (hover flip on fine pointers is pure CSS) + GSAP entrance + pointer tilt.
+  import { tilt } from '../scripts/motion/dom/pointer';
+  import { batchIn, handBack, headIn, playOnEnter, whenMotion } from '../scripts/motion/dom/reveal';
 
+  const section = document.querySelector<HTMLElement>('.team');
   const items = [...document.querySelectorAll<HTMLElement>('.members li')];
 
   document.querySelectorAll<HTMLButtonElement>('.member').forEach((card) =>
@@ -68,38 +70,15 @@ const hasExamples = members.some((m) => m.example);
     }),
   );
 
-  // Subtle 3D tilt towards the pointer: fine pointers only, never with reduced motion. The listener sits on the
-  // (untransformed) <li> and the CSS vars tilt the card inside it, so the hover area never moves under the pointer.
-  const TILT = 5; // degrees at the card edge
-  if (!reduceMotion && matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    for (const li of items) {
-      const card = li.querySelector<HTMLElement>('.member');
-      if (!card) continue;
-      li.addEventListener('pointermove', (e) => {
-        const r = li.getBoundingClientRect();
-        card.style.setProperty('--ry', `${((e.clientX - r.left) / r.width - 0.5) * 2 * TILT}deg`);
-        card.style.setProperty('--rx', `${-((e.clientY - r.top) / r.height - 0.5) * 2 * TILT}deg`);
-      });
-      li.addEventListener('pointerleave', () => {
-        card.style.removeProperty('--rx');
-        card.style.removeProperty('--ry');
-      });
-    }
-  }
+  // Subtle 3D tilt (5° at the edge) towards the pointer: fine pointers only, never with reduced motion.
+  tilt(items, '.member');
 
-  if (!('IntersectionObserver' in window)) {
-    items.forEach((li) => li.classList.add('in'));
-  } else {
-    const io = new IntersectionObserver(
-      (entries) =>
-        entries.forEach((e) => {
-          if (e.isIntersecting) {
-            e.target.classList.add('in');
-            io.unobserve(e.target);
-          }
-        }),
-      { threshold: 0.2 },
-    );
-    items.forEach((li) => io.observe(li));
-  }
+  const head = section?.querySelector<HTMLElement>('.team-head');
+  whenMotion((context) => {
+    const lead = [head?.querySelector('.tag')];
+    const rest = [head?.querySelector(':scope > p'), section?.querySelector('.team-note')];
+    if (head) playOnEnter(headIn({ lead, title: head.querySelector<HTMLElement>('h2'), rest }), head);
+    batchIn(items, context, { y: 40, stagger: 0.09 });
+    return handBack(...lead, ...rest, items);
+  });
 </script>

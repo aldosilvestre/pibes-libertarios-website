@@ -24,23 +24,61 @@
 </section>
 
 <script>
-  import { clamp, onFrame, sectionProgress } from '../scripts/frame';
+  // GSAP ScrollTrigger. Pinned layout (>900px): the section's scroll progress grows the circle, straightens the lion
+  // and fades the copy panel in (with 3D: only while the camera holds on the carving); the title words rise the first
+  // time the panel shows. Stacked layout (≤900px): the copy simply enters once. Reduced motion / no JS: static and
+  // visible (the stylesheet never hides the copy).
+  import { gsap, MOTION_OK, ScrollTrigger } from '../scripts/motion/gsap';
+  import { handBack, headIn, playOnEnter, whenMotion } from '../scripts/motion/dom/reveal';
 
   const root = document.documentElement;
   const section = document.querySelector<HTMLElement>('.lion-sec');
   const bg = section?.querySelector<HTMLElement>('.lion-bg');
   const art = section?.querySelector<HTMLElement>('.lion-art');
   const copy = section?.querySelector<HTMLElement>('.lion-copy');
+  const clamp = gsap.utils.clamp(0, 1);
 
   if (section && bg && art && copy) {
-    onFrame(() => {
-      const l = clamp(sectionProgress(section) * 1.35);
-      bg.style.setProperty('--c', `${5 + l * 110}%`);
-      art.style.setProperty('--lr', `${-8 + l * 8}deg`);
-      art.style.setProperty('--lsc', String(0.8 + l * 0.2));
-      // 3D: the copy appears once the camera has settled on the carving and leaves before the flight to the camp
-      const p = sectionProgress(section);
-      copy.style.setProperty('--lt', String(root.classList.contains('has-3d') ? clamp((p - 0.07) * 9) * clamp((0.72 - p) * 9) : clamp((l - 0.45) * 2.5)));
-    });
+    const text = copy.querySelector('p');
+    const copyIn = () => headIn({ title: copy.querySelector<HTMLElement>('h2'), rest: [text] });
+
+    whenMotion(() => {
+      playOnEnter(copyIn(), copy);
+      return handBack(text);
+    }, `${MOTION_OK} and (max-width: 900px)`);
+
+    whenMotion(() => {
+      const words = copyIn().pause();
+      const setOpacity = gsap.quickSetter(copy, 'opacity') as (v: number) => void;
+      const setY = gsap.quickSetter(copy, 'y', 'px') as (v: number) => void;
+      const apply = (p: number) => {
+        const l = clamp(p * 1.35);
+        bg.style.setProperty('--c', `${5 + l * 110}%`);
+        art.style.setProperty('--lr', `${-8 + l * 8}deg`);
+        art.style.setProperty('--lsc', String(0.8 + l * 0.2));
+        // 3D: the copy appears once the camera has settled on the carving and leaves before the flight to the camp
+        const shown = root.classList.contains('has-3d')
+          ? clamp((p - 0.07) * 9) * clamp((0.72 - p) * 9)
+          : clamp((l - 0.45) * 2.5);
+        setOpacity(shown);
+        setY((1 - shown) * 50);
+        if (shown > 0.02 && words.progress() === 0 && !words.isActive()) words.play();
+      };
+      const st = ScrollTrigger.create({
+        trigger: section,
+        start: 'top top',
+        end: 'bottom bottom',
+        onUpdate: (self) => apply(self.progress),
+        onRefresh: (self) => apply(self.progress),
+      });
+      apply(st.progress);
+      const restore = handBack(copy, text);
+      return () => {
+        restore();
+        bg.style.removeProperty('--c');
+        art.style.removeProperty('--lr');
+        art.style.removeProperty('--lsc');
+      };
+    }, `${MOTION_OK} and (min-width: 901px)`);
   }
 </script>

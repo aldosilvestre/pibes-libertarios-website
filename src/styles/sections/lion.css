@@ -35,8 +35,7 @@
 }
 .lion-art { position: relative; }
 .lion-art .lion-mark { width: 78%; transition: opacity 600ms ease; }
-.lion-copy { opacity: var(--lt, 0); transform: translateY(calc((1 - var(--lt, 0)) * 50px)); }
-/* Without JS nothing sets `--lt`: show the copy. */
+/* The copy is visible by default: the Lion script fades it in with GSAP (hidden start state set by JS only). */
 @media (scripting: none) { .lion-copy { opacity: 1; transform: none; } }
 .lion-copy .hl { background: var(--ink); color: var(--yellow); }
 .lion-copy h2 { font-size: 58px; line-height: .95; letter-spacing: -.035em; text-transform: uppercase; }
@@ -54,7 +53,6 @@
     max-width: 680px;
   }
   .lion-art { width: min(100%, 300px); justify-self: center; transform: none; }
-  .lion-copy { opacity: 1; transform: none; }
   .lion-copy h2 { font-size: clamp(38px, 6vw, 58px); }
 }
 
@@ -71,5 +69,4 @@
   .lion-pin { position: relative; height: auto; padding: 120px 0; }
   .lion-bg { clip-path: none; }
   .lion-art { transform: none; }
-  .lion-copy { opacity: 1; transform: none; }
 }

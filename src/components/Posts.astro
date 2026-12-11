@@ -29,26 +29,66 @@ const total = String(posts.length).padStart(2, '0');
 </section>
 
 <script>
-  import { clamp, compact, onFrame, sectionProgress } from '../scripts/frame';
+  // GSAP: the heading and cards enter once, then a scrubbed ScrollTrigger slides the track while the panel sticks
+  // (CSS `position: sticky` does the pinning). Reduced motion: the CSS turns the carousel into a static grid.
+  import { gsap } from '../scripts/motion/gsap';
+  import { liftOnHover } from '../scripts/motion/dom/pointer';
+  import { handBack, headIn, itemsIn, playOnEnter, whenMotion } from '../scripts/motion/dom/reveal';
 
   const section = document.querySelector<HTMLElement>('.posts');
   const pin = section?.querySelector<HTMLElement>('.posts-pin');
   const track = section?.querySelector<HTMLElement>('.track');
   const dots = section ? [...section.querySelectorAll('.dots i')] : [];
+  const cards = section ? [...section.querySelectorAll<HTMLElement>('.post')] : [];
+  /** Same breakpoint as the compact layout, where the panel sticks below the 78px header. */
+  const compact = matchMedia('(max-width: 900px)');
+  const HEADER = 78;
+
+  const setDot = (progress: number) => {
+    const current = Math.min(dots.length - 1, Math.floor(progress * dots.length));
+    dots.forEach((d, i) => d.classList.toggle('on', i === current));
+  };
 
   if (section && pin && track) {
-    onFrame(() => {
-      const r = section.getBoundingClientRect();
-      // In the compact layout the panel sticks below the 78px header.
-      const p = compact.matches
-        ? clamp((78 - r.top) / Math.max(1, r.height - pin.offsetHeight))
-        : sectionProgress(section);
-      const last = track.lastElementChild as HTMLElement;
-      const endPadding = compact.matches ? (innerWidth <= 560 ? 30 : 42) : 74;
-      const distance = Math.max(0, last.offsetLeft + last.offsetWidth + endPadding - innerWidth);
-      track.style.setProperty('--tx', `${-p * distance}px`);
-      const current = Math.min(dots.length - 1, Math.floor(p * dots.length));
-      dots.forEach((d, i) => d.classList.toggle('on', i === current));
+    liftOnHover(cards, { lift: 8, icon: '.bgicon', iconTurn: -3, iconScale: 1.05 });
+
+    whenMotion(() => {
+      const dotsRow = section.querySelector('.dots');
+      const intro = headIn({ title: section.querySelector<HTMLElement>('h2'), rest: [dotsRow] });
+      intro.add(itemsIn(cards, { x: 80, y: 0, duration: 0.8, stagger: 0.1 }), 0.2);
+      playOnEnter(intro, section, 'top 70%');
+
+      const offset = () => (compact.matches ? HEADER : 0);
+      const distance = () => {
+        const last = track.lastElementChild as HTMLElement;
+        const endPadding = compact.matches ? (innerWidth <= 560 ? 30 : 42) : 74;
+        return Math.max(0, last.offsetLeft + last.offsetWidth + endPadding - innerWidth);
+      };
+      gsap.fromTo(
+        track,
+        { '--tx': '0px' },
+        {
+          '--tx': () => `${-distance()}px`,
+          ease: 'none',
+          scrollTrigger: {
+            trigger: section,
+            // progress 0 → 1 while the panel is stuck: from the section top reaching the sticky offset until its bottom
+            // reaches the panel's bottom edge
+            start: () => `top ${offset()}px`,
+            end: () => `bottom ${offset() + pin.offsetHeight}px`,
+            scrub: 0.4,
+            invalidateOnRefresh: true,
+            onUpdate: (self) => setDot(self.progress),
+            onRefresh: (self) => setDot(self.progress),
+          },
+        },
+      );
+      const restore = handBack(dotsRow, cards);
+      return () => {
+        restore();
+        track.style.removeProperty('--tx');
+        setDot(0);
+      };
     });
   }
 </script>

@@ -36,12 +36,13 @@
   font-size: 16px;
   color: var(--ink);
   text-decoration: none;
+  /* press feedback on `scale`, so it composes with the entrance `transform` and the magnetic `translate` */
   transition:
-    transform 160ms var(--ease-out),
+    scale 160ms var(--ease-out),
     background-color 160ms ease,
     color 160ms ease;
 }
-.chip:active { transform: scale(.97); }
+.chip:active { scale: .97; }
 
 @media (max-width: 900px) {
   .support .inner { grid-template-columns: 1fr; gap: 32px; padding-block: 80px; }
@@ -60,5 +61,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chip:active { transform: none; }
+  .chip:active { scale: none; }
 }

@@ -10,7 +10,9 @@
 .c-head h2 { font-size: 64px; line-height: .95; letter-spacing: -.035em; text-transform: uppercase; }
 .c-head p { max-width: 400px; font-size: 18px; line-height: 1.6; color: var(--on-dark); }
 
-/* Featured channels: revealed with a stagger when they enter the viewport. */
+/* Featured channels: visible by default; the Community script staggers them in with GSAP (hidden state set by JS)
+   and eases `--lift` on hover. Press feedback uses `scale` and the lift uses `translate`, so neither fights the
+   entrance tween's `transform`. */
 .channels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 .channel {
   display: flex;
@@ -22,16 +24,12 @@
   border-radius: 18px;
   text-decoration: none;
   background: var(--card-dark);
+  translate: 0 var(--lift, 0px);
   transition:
-    transform 400ms var(--ease-out),
-    opacity 400ms ease,
+    scale 160ms var(--ease-out),
     border-color 160ms ease,
     background-color 160ms ease;
-  opacity: 0;
-  transform: translateY(36px);
 }
-.channel.in { opacity: 1; transform: none; }
-/* Without JS nothing adds `.in`: show the channels. */
 @media (scripting: none) { .channel { opacity: 1; transform: none; } }
 .channel .ic {
   width: 48px;
@@ -109,7 +107,7 @@
   border-radius: 999px;
   padding: 10px 18px;
   transition:
-    transform 160ms var(--ease-out),
+    scale 160ms var(--ease-out),
     background-color 160ms ease,
     color 160ms ease;
 }
@@ -138,22 +136,17 @@
   .socials a { justify-content: flex-start; font-size: 13px; padding: 12px 16px; }
 }
 
-/* Touch screens: no reveal offset and no hover lift. */
-@media (hover: none) and (max-width: 900px) {
-  .channel { opacity: 1; transform: none; }
-  .channel:hover { transform: none; }
-}
-
-.socials a:active, .more a:active { transform: scale(.97); }
-.channel.in:active { transform: scale(.985); }
+.more a:active { transform: scale(.97); }
+.socials a:active { scale: .97; }
+.channel:active { scale: .985; }
 
 @media (hover: hover) and (pointer: fine) {
-  .channel.in:hover { border-color: var(--yellow); background: var(--card-dark-hover); transform: translateY(-4px); }
+  .channel:hover { border-color: var(--yellow); background: var(--card-dark-hover); }
   .more a:hover { border-color: var(--yellow); background: var(--card-dark-hover); }
   .socials a:hover { background: var(--yellow); color: var(--ink); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .channel { opacity: 1; transform: none; }
-  .socials a:active, .more a:active, .channel.in:active { transform: none; }
+  .more a:active { transform: none; }
+  .socials a:active, .channel:active { scale: none; }
 }
