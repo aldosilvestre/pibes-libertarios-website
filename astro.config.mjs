@@ -11,4 +11,6 @@ export default defineConfig({
   output: 'static',
   site,
   base,
+  // Local dev and preview server (`npm run dev` / `npm run preview`), reachable from the local network.
+  server: { port: 8787, host: true },
 });
