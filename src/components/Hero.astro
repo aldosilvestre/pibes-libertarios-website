@@ -2,6 +2,7 @@
 // Hero: headline + black art panel (parallax PL logo, rotating star outline, snake line drawn on scroll).
 // With WebGL the panel becomes a window onto the persistent 3D landscape (src/scripts/3d/): the giant coiled
 // serpent on the summit. The static art stays in the DOM as the fallback and is hidden by `.has-3d`.
+// The load intro (curtain in BaseLayout, src/scripts/motion/intro.ts) staggers the copy in; it is never hidden by CSS.
 import plLogo from '../assets/brand/pl-logo.png';
 ---
 
@@ -50,19 +51,27 @@ import plLogo from '../assets/brand/pl-logo.png';
 </section>
 
 <script>
-  import { clamp, onFrame } from '../scripts/frame';
+  import { gsap, MOTION_OK } from '../scripts/motion/gsap';
+  import { playIntro } from '../scripts/motion/intro';
 
+  playIntro();
+
+  // Static art (the page without WebGL): over the first viewport of scroll the snake line draws itself, the logo
+  // drifts up and shrinks a little and the star turns. Reduced motion keeps the art still (line fully drawn in CSS).
   const art = document.querySelector<HTMLElement>('.hero-art');
   const logo = art?.querySelector<HTMLElement>('.logo-big');
   const star = art?.querySelector<SVGElement>('.star');
 
   if (art && logo && star) {
-    onFrame(({ y, vh }) => {
-      const h = clamp(y / vh);
-      art.style.setProperty('--draw', String(1 - clamp(h * 1.4 + 0.15)));
-      logo.style.setProperty('--ly', `${y * -0.15}px`);
-      logo.style.setProperty('--ls', String(1 - h * 0.12));
-      star.style.setProperty('--rot', `${y * 0.08}deg`);
+    gsap.matchMedia().add(MOTION_OK, () => {
+      gsap
+        .timeline({
+          defaults: { ease: 'none' },
+          scrollTrigger: { start: 0, end: () => innerHeight, scrub: true, invalidateOnRefresh: true },
+        })
+        .fromTo(art, { '--draw': 0.85 }, { '--draw': 0, duration: 0.6 }, 0)
+        .fromTo(logo, { '--ly': '0px', '--ls': 1 }, { '--ly': () => `${-0.15 * innerHeight}px`, '--ls': 0.88, duration: 1 }, 0)
+        .fromTo(star, { '--rot': '0deg' }, { '--rot': () => `${0.08 * innerHeight}deg`, duration: 1 }, 0);
     });
   }
 </script>

@@ -1,13 +1,21 @@
 /**
- * The camera flight: scroll position → pose along a spline through the stops of the page.
+ * The camera flight: scroll → pose along a spline through the stops of the page, driven by GSAP ScrollTrigger.
  *
- *  - every `Stop` belongs to a page section; while that section is in its "hold" interval of the scroll the camera
- *    rests on the stop's pose, and between two stops it flies along a Catmull-Rom spline (eased at both ends)
- *  - the spline may pass through extra `via` points that belong to no section, so flights can rise over ridges
- *  - the atmosphere (sun, sky, fog) and the framing offset blend with the same eased fraction
- *  - pointer sway and a faint idle drift are added on top; reduced motion shows each stop as a static view
+ *  - every `Stop` belongs to a page section. Its hold interval comes from ScrollTrigger's own measurement of that
+ *    section (so pins and spacers added by other ScrollTriggers are accounted for) and is re-read after every refresh
+ *  - one paused timeline in scroll pixels: a label per stop where its hold starts and, between two holds, a tween of the
+ *    stop coordinate `cursor.s` from i to i + 1 (eased at both ends). A ScrollTrigger from the top to the bottom of the
+ *    page scrubs it with a short catch-up lag, so a given scroll position always lands on the same frame
+ *  - `cursor.s` drives the Catmull-Rom spline (extra `via` points let flights rise over ridges), the atmosphere blend
+ *    and the framing offset; pointer sway and a faint idle drift are added on top
+ *  - reduced motion (`gsap.matchMedia`): no scrub; the timeline is seeked to the raw scroll position and the camera cuts
+ *    to the nearest stop, it never flies
+ *  - the load intro (`../motion/intro`) may lift the first pose: the camera then descends onto the serpent
+ *  - nothing is allocated per frame: vectors, the framing tuple and the media query are created once
  */
 import { CatmullRomCurve3, MathUtils, type PerspectiveCamera, Vector3 } from 'three';
+import { gsap, MOTION_OK, REDUCED, ScrollTrigger } from '../motion/gsap';
+import { prepareDescent } from '../motion/intro';
 import { ATMOSPHERES, blendAtmosphere, createAtmosphereState, type AtmosphereState } from './atmosphere';
 import { heightAt } from './field';
 import { smootherstep } from './noise';
@@ -15,6 +23,7 @@ import { smootherstep } from './noise';
 type V3 = [number, number, number];
 /** Ground-relative point: x, z and the height above the terrain there. */
 type Rel = [x: number, z: number, above: number];
+type Timeline = ReturnType<typeof gsap.timeline>;
 
 interface Control {
   /** Camera position: absolute `[x, y, z]` or ground-relative `{ rel }`. */
@@ -29,7 +38,9 @@ type Frame = [x: number, y: number, zoom?: number];
 interface Stop {
   /** Section that owns the stop. */
   selector: string;
-  /** Scroll interval (px) where the camera holds the pose, from the section's box and the viewport height. */
+  /** Timeline label placed where the hold starts. */
+  label: string;
+  /** Scroll interval (px) where the camera holds the pose, from the section's scroll range and the viewport height. */
   hold: (top: number, height: number, vh: number) => [number, number];
   /** Where the subject sits in the viewport, as a fraction of its size from the centre, and a zoom: [x, y, zoom = 1] (+y = up). */
   frame: { wide: Frame; narrow: Frame };
@@ -47,12 +58,12 @@ const pinned =
     height > 1.6 * vh ? [top + from * (height - vh), top + to * (height - vh)] : center(top, height, vh);
 
 export const STOPS: Stop[] = [
-  { selector: '.hero', hold: (_t, _h, vh) => [0, 0.25 * vh], frame: { wide: [0.2, 0, 1.18], narrow: [0, 0.16, 1.15] } },
-  { selector: '.manifesto', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
-  { selector: '.team', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
-  { selector: '.posts', hold: pinned(0.25, 0.55), frame: { wide: [0, 0], narrow: [0, 0] } },
-  { selector: '.lion-sec', hold: pinned(0.08, 0.5), frame: { wide: [-0.2, 0], narrow: [0, 0.2, 0.85] } },
-  { selector: '.community', hold: (t, _h, vh) => [t - 0.5 * vh, Infinity], frame: { wide: [0, 0.1, 0.95], narrow: [0, 0.2] } },
+  { selector: '.hero', label: 'hero', hold: (_t, _h, vh) => [0, 0.25 * vh], frame: { wide: [0.2, 0, 1.18], narrow: [0, 0.16, 1.15] } },
+  { selector: '.manifesto', label: 'manifesto', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
+  { selector: '.team', label: 'team', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
+  { selector: '.posts', label: 'posts', hold: pinned(0.25, 0.55), frame: { wide: [0, 0], narrow: [0, 0] } },
+  { selector: '.lion-sec', label: 'lion', hold: pinned(0.08, 0.5), frame: { wide: [-0.2, 0], narrow: [0, 0.2, 0.85] } },
+  { selector: '.community', label: 'community', hold: (t, _h, vh) => [t - 0.5 * vh, Infinity], frame: { wide: [0, 0.1, 0.95], narrow: [0, 0.2] } },
 ];
 
 /** Authored in ground-relative terms where possible, so the flight follows the terrain it crosses. */
@@ -76,6 +87,13 @@ export const ROUTE: Control[] = [
   { stop: 5, pos: [-160.3, 12.4, -224.2], look: [-168.5, 11.2, -236] },
 ];
 
+/** Seconds the camera takes to catch up with the scroll (GSAP `scrub`). */
+const SCRUB = 1;
+/** Minimum scroll distance of a flight between two holds, in viewport heights. */
+const MIN_FLIGHT = 0.4;
+/** Intro: the first pose starts `rise` units higher, `pullBack` × farther and `orbit` rad around the serpent. */
+const DESCENT = { rise: 70, pullBack: 0.6, orbit: 0.5 } as const;
+
 const up = new Vector3(0, 1, 0);
 
 function point(p: V3 | { rel: Rel }, out: Vector3): Vector3 {
@@ -96,8 +114,14 @@ export interface FlightState {
 
 export interface Flight {
   state: FlightState;
-  /** Scroll interval (px) of every stop, as measured on the current layout (also handy for debugging). */
+  /** Scroll interval (px) of every stop, as measured by ScrollTrigger on the current layout (also handy for debugging). */
   holds: ReadonlyArray<readonly [number, number]>;
+  /** Stop coordinate set by the scrubbed timeline: an integer on a stop, `i + eased fraction` while flying. */
+  cursor: { readonly s: number };
+  /** Intro descent: 1 = high above the serpent, 0 = on the hero stop (tweened by `../motion/intro`). */
+  intro: { lift: number };
+  /** Scroll position (px) of every stop label on the timeline (debugging). */
+  labels(): Record<string, number>;
   /** Applies the pose for the current scroll. Returns false when nothing changed (static mode only). */
   update(time: number, dt: number): boolean;
   resize(width: number, height: number): void;
@@ -106,6 +130,7 @@ export interface Flight {
 
 export function createFlight(camera: PerspectiveCamera, options: { reduced: () => boolean; pointer: boolean; fov: number }): Flight {
   const tmp = new Vector3();
+  const offset = new Vector3();
   const positions: Vector3[] = [];
   const looks: Vector3[] = [];
   const stopIndex: number[] = [];
@@ -115,16 +140,25 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
     if (c.stop !== undefined) stopIndex[c.stop] = i;
   });
   const lastControl = ROUTE.length - 1;
+  const lastStop = STOPS.length - 1;
   const posCurve = new CatmullRomCurve3(positions, false, 'centripetal');
   const lookCurve = new CatmullRomCurve3(looks, false, 'centripetal');
 
   const state: FlightState = { atmosphere: createAtmosphereState(), focus: new Vector3(), stop: 0, progress: 0 };
   const holds: Array<[number, number]> = STOPS.map(() => [0, 0]);
+  const cursor = { s: 0 };
+  const intro = { lift: 0 };
+  let startDescent = prepareDescent(intro);
   let width = 1;
   let height = 1;
-  let framing: [number, number, number] = [0, 0, 1];
-  /** Static (reduced motion) mode redraws only when this changes: stop + canvas size, reset when the layout is re-measured. */
-  let lastKey = '';
+  /** Framing offset and zoom of the current frame, updated in place. */
+  const framing: [number, number, number] = [0, 0, 1];
+  const wideQuery = matchMedia('(min-width: 901px)');
+  /** Static (reduced motion) mode redraws only when the stop or the canvas size changes; -1 forces a redraw. */
+  let shownStop = -1;
+  let shownWidth = 0;
+  let shownHeight = 0;
+  let disposed = false;
 
   // Pointer sway: smoothed so a fast mouse never jerks the shot.
   const pointer = { x: 0, y: 0 };
@@ -136,29 +170,94 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
   };
   if (options.pointer) addEventListener('pointermove', onPointer, { passive: true });
 
-  /** Scroll interval of every stop, measured on the laid-out page (re-measured when the page changes size). */
-  function measure(): void {
+  // ── Scroll → stop coordinate ────────────────────────────────────────────────────────────────────────────────────
+  let timeline: Timeline | undefined;
+  let scrub: ScrollTrigger | null = null;
+  /** One passive ScrollTrigger per stop, used only to read the section's scroll range (`start`/`end`). */
+  let probes: Array<ScrollTrigger | null> = [];
+
+  /** Hold intervals from the probes, then the timeline rebuilt on them. Runs after every ScrollTrigger refresh. */
+  function rebuild(): void {
+    const tl = timeline;
+    if (!tl) return;
     const vh = innerHeight;
+    const max = Math.max(1, ScrollTrigger.maxScroll(window));
     let previousEnd = -Infinity;
     STOPS.forEach((stop, i) => {
-      const el = document.querySelector(stop.selector);
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
-      let [a, b] = stop.hold(rect.top + scrollY, rect.height, vh);
-      a = Math.max(a, previousEnd + 0.4 * vh); // always leave room to fly
+      const probe = probes[i];
+      const room = previousEnd + MIN_FLIGHT * vh; // always leave room to fly
+      let [a, b] = probe ? stop.hold(probe.start, probe.end - probe.start, vh) : [room, room];
+      a = Math.max(a, room);
       b = Math.max(b, a);
-      holds[i] = [a, b];
+      holds[i][0] = Math.min(a, max);
+      holds[i][1] = Math.min(b, max);
       previousEnd = b;
     });
     holds[0][0] = 0;
-    lastKey = '';
-  }
-  measure();
-  const resizeObserver = new ResizeObserver(measure);
-  resizeObserver.observe(document.body);
-  addEventListener('load', measure, { once: true });
 
-  const wide = () => matchMedia('(min-width: 901px)').matches;
+    tl.clear();
+    STOPS.forEach((stop, i) => {
+      tl.addLabel(stop.label, holds[i][0]);
+      if (i === lastStop) return;
+      const duration = Math.max(holds[i + 1][0] - holds[i][1], 1e-3);
+      tl.fromTo(cursor, { s: i }, { s: i + 1, duration, ease: smootherstep, immediateRender: false }, holds[i][1]);
+    });
+    tl.set({}, {}, max); // the timeline spans the whole scroll range: its time is the scroll position in px
+
+    // Land on the current scroll position right away (unless the scrub is mid-catch-up: it gets there by itself).
+    if (scrub) {
+      const catchUp = scrub.getTween();
+      if (!catchUp || !catchUp.isActive()) tl.progress(scrub.progress);
+    } else {
+      tl.time(Math.min(Math.max(scrollY, 0), max), true);
+    }
+    shownStop = -1;
+  }
+
+  const mm = gsap.matchMedia();
+  mm.add({ motion: MOTION_OK, reduced: REDUCED }, (context) => {
+    const reduced = Boolean(context.conditions?.reduced);
+    const tl = gsap.timeline({ paused: true });
+    timeline = tl;
+    probes = STOPS.map((stop) => {
+      const section = document.querySelector(stop.selector);
+      if (!section) return null;
+      // A section pinned by another ScrollTrigger sits in a `.pin-spacer` that carries its whole pinned travel.
+      const box = section.parentElement?.classList.contains('pin-spacer') ? section.parentElement : section;
+      return ScrollTrigger.create({ trigger: box, start: 'top top', end: 'bottom top', refreshPriority: -1 });
+    });
+    // Reduced motion: no scrub at all, `update()` seeks the timeline to the raw scroll position.
+    scrub = reduced ? null : ScrollTrigger.create({ start: 0, end: 'max', scrub: SCRUB, animation: tl, refreshPriority: -1 });
+    ScrollTrigger.addEventListener('refresh', rebuild);
+    return () => {
+      ScrollTrigger.removeEventListener('refresh', rebuild);
+      timeline = undefined;
+      scrub = null;
+      probes = [];
+    };
+  });
+
+  // Layout changes that are not window resizes (the `.has-3d` panels, fonts, images, other scripts) move the
+  // sections: refresh ScrollTrigger once the page height settles on a new value.
+  let refreshedHeight = -1;
+  const onRefreshed = () => {
+    refreshedHeight = document.documentElement.scrollHeight;
+  };
+  ScrollTrigger.addEventListener('refresh', onRefreshed);
+  let layoutTimer = 0;
+  const layoutObserver = new ResizeObserver(() => {
+    clearTimeout(layoutTimer);
+    layoutTimer = window.setTimeout(() => {
+      if (!disposed && document.documentElement.scrollHeight !== refreshedHeight) ScrollTrigger.refresh();
+    }, 150);
+  });
+  layoutObserver.observe(document.body);
+  if (document.fonts && document.fonts.status !== 'loaded') {
+    void document.fonts.ready.then(() => {
+      if (!disposed) ScrollTrigger.refresh();
+    });
+  }
+  ScrollTrigger.refresh(); // measures the probes → `rebuild()`
 
   function applyFraming(): void {
     const [fx, fy, zoom] = framing;
@@ -172,31 +271,34 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
   return {
     state,
     holds,
+    cursor,
+    intro,
+    labels: () => ({ ...(timeline?.labels ?? {}) }),
     update(time, dt) {
       const reduced = options.reduced();
-      const y = scrollY;
+      let s = cursor.s;
+      if (reduced) {
+        // Static: the raw scroll position (no scrub lag), rounded to the nearest stop: cut, never fly.
+        if (timeline) timeline.time(MathUtils.clamp(scrollY, 0, timeline.duration()), true);
+        s = Math.round(cursor.s);
+      }
+      s = MathUtils.clamp(s, 0, lastStop);
+      const from = Math.min(Math.floor(s), lastStop);
+      const eased = s - from;
+      const to = Math.min(from + 1, lastStop);
 
-      // Which stop / segment are we in?
-      let from = STOPS.length - 1;
-      let fraction = 0;
-      for (let i = 0; i < STOPS.length - 1; i++) {
-        if (y <= holds[i][1]) {
-          from = i;
-          break;
-        }
-        if (y < holds[i + 1][0]) {
-          from = i;
-          fraction = (y - holds[i][1]) / (holds[i + 1][0] - holds[i][1]);
-          break;
+      if (reduced) {
+        if (from === shownStop && width === shownWidth && height === shownHeight) return false;
+        shownStop = from;
+        shownWidth = width;
+        shownHeight = height;
+      } else {
+        shownStop = -1;
+        if (startDescent) {
+          startDescent(); // first animated frame: the intro descent starts as the canvas fades in
+          startDescent = null;
         }
       }
-      let eased = smootherstep(fraction);
-      if (reduced) eased = fraction < 0.5 ? 0 : 1; // static: cut to the nearest stop, never fly
-      const to = Math.min(from + 1, STOPS.length - 1);
-
-      const key = reduced ? `${eased ? to : from}|${width}x${height}` : '';
-      if (reduced && key === lastKey) return false;
-      lastKey = key;
 
       const control = MathUtils.lerp(stopIndex[from], stopIndex[to], eased);
       const t = control / lastControl;
@@ -206,6 +308,17 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
       state.progress = eased;
 
       blendAtmosphere(state.atmosphere, ATMOSPHERES[from], ATMOSPHERES[to], eased);
+
+      // Intro: start high above the summit and swung round it, then descend onto the stop pose.
+      const lift = reduced ? 0 : intro.lift;
+      if (lift > 0) {
+        offset
+          .subVectors(camera.position, state.focus)
+          .applyAxisAngle(up, lift * DESCENT.orbit)
+          .multiplyScalar(1 + lift * DESCENT.pullBack);
+        camera.position.copy(state.focus).add(offset);
+        camera.position.y += lift * DESCENT.rise;
+      }
 
       // Never dip under the ground: soft clamp so the camera glides over ridges instead of scraping them.
       const floor = heightAt(camera.position.x, camera.position.z) + 4;
@@ -228,9 +341,12 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
       camera.rotateX(-sway.y * 0.02);
       camera.position.addScaledVector(tmp.set(1, 0, 0).applyQuaternion(camera.quaternion), sway.x * 0.5); // a little parallax with the yaw
 
-      const a = STOPS[from].frame[wide() ? 'wide' : 'narrow'];
-      const b = STOPS[to].frame[wide() ? 'wide' : 'narrow'];
-      framing = [MathUtils.lerp(a[0], b[0], eased), MathUtils.lerp(a[1], b[1], eased), MathUtils.lerp(a[2] ?? 1, b[2] ?? 1, eased)];
+      const layout = wideQuery.matches ? 'wide' : 'narrow';
+      const a = STOPS[from].frame[layout];
+      const b = STOPS[to].frame[layout];
+      framing[0] = MathUtils.lerp(a[0], b[0], eased);
+      framing[1] = MathUtils.lerp(a[1], b[1], eased);
+      framing[2] = MathUtils.lerp(a[2] ?? 1, b[2] ?? 1, eased);
       applyFraming();
       camera.updateMatrixWorld();
       return true;
@@ -238,19 +354,24 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
     resize(w, h) {
       width = Math.max(1, w);
       height = Math.max(1, h);
-      lastKey = '';
+      shownStop = -1;
       const aspect = width / height;
       camera.aspect = aspect;
       // Portrait screens widen the vertical field of view so the horizontal view matches a 16:10 desktop.
       const base = MathUtils.degToRad(options.fov);
       camera.fov = aspect >= 1.6 ? options.fov : Math.min(72, MathUtils.radToDeg(2 * Math.atan((Math.tan(base / 2) * 1.6) / aspect)));
-      measure();
       applyFraming();
       camera.updateProjectionMatrix();
+      // The holds follow ScrollTrigger, which refreshes by itself on window resizes.
     },
     dispose() {
+      disposed = true;
       removeEventListener('pointermove', onPointer);
-      resizeObserver.disconnect();
+      layoutObserver.disconnect();
+      clearTimeout(layoutTimer);
+      ScrollTrigger.removeEventListener('refresh', onRefreshed);
+      gsap.killTweensOf(intro);
+      mm.revert(); // kills the probes, the scrub and the timeline
     },
   };
 }

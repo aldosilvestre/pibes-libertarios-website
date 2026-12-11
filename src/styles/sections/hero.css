@@ -68,3 +68,28 @@
 @media (prefers-reduced-motion: reduce) {
   .snake-path { stroke-dashoffset: 0; }
 }
+
+/* Load intro curtain (BaseLayout + src/scripts/motion/intro.ts): ink screen with the PL logo over a yellow bar.
+   Hidden in the HTML; only the inline script shows it, and never without JS or with reduced motion. */
+.intro-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 26px;
+  background: var(--ink);
+}
+.intro-curtain[hidden] { display: none; }
+.intro-curtain img { width: min(52vw, 260px); height: auto; }
+.intro-bar {
+  display: block;
+  width: min(40vw, 200px);
+  height: 4px;
+  background: var(--yellow);
+  transform-origin: 0 50%;
+}
+@media (scripting: none), (prefers-reduced-motion: reduce) {
+  .intro-curtain { display: none; }
+}

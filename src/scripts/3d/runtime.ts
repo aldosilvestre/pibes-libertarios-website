@@ -34,9 +34,22 @@ function whenIdle(): Promise<void> {
   });
 }
 
+/**
+ * Resolves once the load intro (src/scripts/motion/intro.ts) has played, so the heavy scene build never janks its
+ * animation. Never waits long: the intro is capped, and without its script the curtain is gone by itself.
+ */
+function afterIntro(): Promise<void> {
+  return new Promise((resolve) => {
+    if (!document.querySelector('.intro-curtain:not([hidden])')) return resolve();
+    document.addEventListener('pl:intro-done', () => resolve(), { once: true });
+    setTimeout(resolve, 2500);
+  });
+}
+
 /** Mounts the persistent landscape behind the page. Safe to call once per page. */
 export async function mountWorld(): Promise<void> {
   if (!hasWebGL()) return;
+  await afterIntro();
   await whenIdle();
   try {
     const [{ Stage }, { createWorld }] = await Promise.all([import('./stage'), import('./world')]);
