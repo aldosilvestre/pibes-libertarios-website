@@ -96,7 +96,7 @@ src/
   styles/                  tokens, fuentes, base, un CSS por sección y world.css (paneles sobre el 3D)
   assets/                  fuentes Montserrat, logo PL y máscara del león
 public/
-  favicon.svg, sprites/icons.svg, sprites/gadsden.svg
+  favicon-48.png, icon-512.png, apple-touch-icon.png (PL logo), sprites/icons.svg, sprites/gadsden.svg
 scripts/extract-artboard-assets.mjs   extrae los assets embebidos del artboard
 ```
 

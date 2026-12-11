@@ -24,7 +24,9 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
     <title>{title}</title>
     <meta name="description" content={description} />
     {canonical && <link rel="canonical" href={canonical} />}
-    <link rel="icon" href={withBase('favicon.svg')} type="image/svg+xml" />
+    <link rel="icon" href={withBase('favicon-48.png')} type="image/png" sizes="48x48" />
+    <link rel="icon" href={withBase('icon-512.png')} type="image/png" sizes="512x512" />
+    <link rel="apple-touch-icon" href={withBase('apple-touch-icon.png')} />
     <!-- Both families are used above the fold (headline + body copy). -->
     <link rel="preload" href={brandFont} as="font" type="font/ttf" crossorigin />
     <link rel="preload" href={textFont} as="font" type="font/woff2" crossorigin />
