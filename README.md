@@ -3,7 +3,7 @@
 Landing estática de Pibes Libertarios Salta hecha con [Astro](https://astro.build) y CSS plano, publicada en GitHub Pages.
 El diseño de referencia es `design/pibes-en-libertad/04-identidad-salta.html`.
 
-> Rama `feat/3d-site`: versión de ejemplo con 3D real ([three.js](https://threejs.org)): un **vuelo por los cerros de Salta** que acompaña el scroll de toda la página. Ver [3D](#3d).
+> Rama `feat/3d-site`: versión de ejemplo con 3D real ([three.js](https://threejs.org)): un **recorrido por Salta** (Plaza 9 de Julio, valles, quebrada y fogón) que acompaña el scroll de toda la página, animado con [GSAP](https://gsap.com). Ver [3D](#3d).
 
 ## Comandos
 
@@ -18,32 +18,36 @@ npm run preview    # sirve dist/ localmente para revisarlo
 
 ## 3D
 
-**Vuelo por los cerros de Salta.** Detrás de toda la página hay *un solo* canvas fijo (una escena, un contexto WebGL) con un paisaje procedural de cerros salteños al atardecer. El scroll es un vuelo de cámara: cada sección es una parada del recorrido y entre paradas la cámara vuela por un valle entre cerros. El mouse mueve levemente la cámara. El contenido de la página no cambia; las secciones pasan a ser *paneles* (tarjetas de la marca: papel/tinta, borde de 2 px, sombra amarilla) para que el paisaje se vea por detrás y todo el texto siga siendo legible.
+**Recorrido por Salta.** Detrás de toda la página hay *un solo* canvas fijo (una escena, un contexto WebGL). El scroll es un vuelo de cámara continuo, con velocidad pareja y sin fundidos, que pasa por cuatro lugares: **Ciudad de Salta → Valles → Quebrada → El fogón**. El terreno cambia de un lugar a otro bajo la cámara; un cartel chico (`PlaceLabels.astro`, decorativo, `aria-hidden`) entra con un barrido al cruzar cada lugar. Las secciones pasan a ser *paneles* para que el paisaje se vea detrás y el texto siga legible.
 
-| Parada | Sección | Qué se ve | Archivo |
-| ------ | ------- | --------- | ------- |
-| 1 | Hero | La serpiente Gadsden gigante enroscada en una cumbre (cuerpo tubular sobre una spline, escamas, cabeza, lengua y cascabel; amarillo de la marca) | `hero-scene.ts` |
-| 2 | León | El león de la marca tallado en relieve en una pared de roca (heightmap derivado de `src/assets/brand/lion-mask.png`), con sol rasante | `lion-scene.ts` |
-| 3 | Comunidad | Fogata con partículas, luz cálida que titila, troncos, piedras y la bandera Gadsden flameando | `community-scene.ts` |
-| — | Manifiesto, Quiénes somos, Ideas | Tramos del vuelo (cañón de cerros, sol bajo) | `flight.ts` |
+| Parada | Sección | Lugar y qué se ve | Archivos |
+| ------ | ------- | ----------------- | -------- |
+| 0 | Hero | Plaza 9 de Julio: 5 capas pintadas (cielo y San Bernardo, Catedral, Cabildo, fachadas, monumento a Arenales y palmeras) en planos a distinta profundidad, y la serpiente Gadsden 3D enroscada en un pedestal. Cabeza que sigue al cursor, enroscado según la velocidad del scroll | `city.ts`, `hero-scene.ts`, `src/assets/city/` |
+| 1-2 | Manifiesto, Quiénes somos | Valles: campos, viñedos, acequias, álamos, río; emblema PL 3D con partículas doradas | `valley.ts`, `moments/logo.ts` |
+| 3-4 | Ideas, León | Quebrada: estratos rojos inclinados, torres erosionadas; constelación del logo PL en el cielo; el león rugiendo tallado en arenisca, con luz rasante que sigue al cursor | `quebrada.ts`, `moments/constellation.ts`, `lion-relief.ts`, `lion-scene.ts` |
+| 5 | Comunidad | El fogón: fogata con partículas, troncos con brasas, piedras y la bandera Gadsden | `community-scene.ts` |
+
+Movimiento (GSAP 3, licencia "no charge"; todo pasa por `src/scripts/motion/gsap.ts`, que registra ScrollTrigger y SplitText una sola vez):
+
+- `flight.ts`: una línea de tiempo pausada (tiempo = píxeles de scroll, una etiqueta por parada) que un ScrollTrigger arrastra con `scrub`. Lugares y atmósfera (`atmosphere.ts`) se mezclan de forma continua.
+- `motion/intro.ts` + telón en `BaseLayout.astro`: intro con el logo PL, el texto del hero entra con un barrido (visible en ≤ 1,2 s) y, cuando monta el 3D, la cámara baja hasta la serpiente. Cualquier tecla, toque o scroll la saltea.
+- `motion/dom/`: títulos partidos por palabra (SplitText), entradas escalonadas con barridos (sin opacidad), botones magnéticos (`data-magnetic`), marquee según la velocidad del scroll, header que se achica y se esconde al bajar, barra de progreso.
+- `motion/places.ts`: los carteles de lugar.
 
 Cómo está armado (`src/scripts/3d/`):
 
-- `runtime.ts` va en el bundle normal y **no importa three**: detecta WebGL, elige el nivel de calidad y recién después del evento `load` (y con el navegador ocioso) hace `import()` de `stage.ts` y `world.ts`. three.js queda en chunks aparte, así no bloquea el primer render.
-- `stage.ts` crea el contexto (opaco), el renderer y el canvas, y se ocupa de todo lo común: el loop corre solo con la pestaña visible y mientras el canvas no esté tapado por las secciones opacas del final (`.support`), `ResizeObserver`, `prefers-reduced-motion`, pérdida de contexto WebGL (se registra **antes** de construir la escena y vuelve a la página estática), bloom con MSAA en el nivel alto y `dispose()` de geometrías, materiales y texturas.
-- `world.ts` arma la escena (cielo, luz, terreno, paradas, cactus) construyéndola por pasos con pausas para no bloquear el hilo principal. `flight.ts` convierte el scroll en una pose de cámara: cada parada se "sostiene" mientras su sección está en pantalla y entre paradas la cámara sigue una spline con ease; `atmosphere.ts` define la hora del día de cada parada (hora dorada → luz rasante → hora azul).
-- `field.ts` (altura del terreno, puro, sin three), `terrain.ts` (malla + shader de roca de Salta), `sky.ts` (cielo físico + crepúsculo + estrellas + nubes), `noise.ts`, `scatter.ts` (cardones y arbustos instanciados) y `gadsden.ts` (la serpiente del sprite, usada en la bandera).
-- Todo es procedural: la escena no carga modelos ni texturas (solo `lion-mask.png` y `public/sprites/gadsden.svg`).
+- `runtime.ts` va en el bundle normal y **no importa three**: detecta WebGL, elige el nivel, espera la intro, el evento `load` y el navegador ocioso, y recién ahí hace `import()` de `stage.ts` y `world.ts`.
+- `stage.ts`: renderer, loop sobre el ticker de GSAP (solo con la pestaña visible), pérdida de contexto (vuelve a la página estática), `dispose()`, y una escalera de calidad según el tiempo medido de cada cuadro: en escritorio baja pixel ratio → bloom → sombras → 30 fps; en celular pixel ratio ≤ 1,25 → 0,7 → dibujar solo cuando algo se mueve.
+- `world.ts` arma la escena por pasos; `field.ts` (altura y zonas, sin three), `terrain.ts` (malla y shader de roca por zona), `sky.ts`, `scatter.ts` (cardones y arbustos), `moments/` (entrada del puntero/inclinación/scroll, emblema, constelación).
+- Texturas generadas por código, salvo `lion-mask.png`, `pl-logo.png` y las capas de la plaza (imágenes generadas con IA, en `src/assets/city/`).
 
 Calidad y accesibilidad:
 
-- **Sin WebGL ni JS** se ve la página estática de siempre. El canvas es `aria-hidden` y recién cuando dibujó su primer cuadro la página recibe `.has-3d` (`src/styles/world.css`): fondos transparentes y paneles.
-- **Nivel `low`** (puntero táctil, pantalla ≤ 900 px o ≤ 2 GB de RAM): terreno más simple, sin sombras ni bloom, pixel ratio ≤ 1,25, menos partículas, estrellas y vértices, 30 fps. En el nivel `high` el pixel ratio y luego bloom y sombras bajan solos si los cuadros se sostienen lentos.
-- **`prefers-reduced-motion`**: no hay vuelo ni animación; la cámara queda *quieta* en cada parada (corta de una a otra) y la fogata es una imagen fija.
-- La cámara nunca queda bajo el terreno, el vuelo se pausa con la pestaña oculta y el canvas se adapta al tamaño de la ventana.
-- Para depurar, `window.__pl3d.world` expone `renderer` (con `renderer.info`), `tier`, `isLooping()`, `frames()`, `renderNow()` y `handle()` (escena, cámara y `flight.holds`: el intervalo de scroll de cada parada).
+- **Sin WebGL o sin JS**: el hero muestra la misma plaza armada con CSS (imágenes optimizadas por Astro) y el resto es la página estática; todo el contenido queda visible (los estados ocultos los pone solo JS).
+- **`prefers-reduced-motion`**: sin intro, sin palabras partidas, sin parallax ni efectos magnéticos; la cámara queda quieta en cada parada y corta de una a otra.
+- Para depurar, `window.__pl3d.world` expone `renderer`, `tier`, `quality()`, `setStep()`, `renderNow()` y `handle()`.
 
-Para cambiar el recorrido, editá `ROUTE` y `STOPS` en `flight.ts` (posiciones y qué sección sostiene cada parada) y `ATMOSPHERES` en `atmosphere.ts` (hora del día por parada); la bandera es `public/sprites/gadsden.svg` (símbolo `gadsden`) y su texto está en `createFlagTexture` (`community-scene.ts`).
+Para cambiar el recorrido, editá `ROUTE` y `STOPS` en `flight.ts`, las zonas en `field.ts` y `ATMOSPHERES` en `atmosphere.ts`.
 
 ## GitHub Pages
 
@@ -91,8 +95,8 @@ src/
   layouts/BaseLayout.astro <head>, fuentes, favicon, barra de progreso
   components/              una sección por componente (Header, Hero, Marquee, Manifesto,
                            Team, Posts, Lion, Community, Support, Footer) + Icon, PostArt
-  scripts/frame.ts         loop de animación compartido (scroll, reduced motion)
-  scripts/3d/              vuelo 3D: runtime, stage, world, flight y las tres paradas (serpiente, león, fogata)
+  scripts/motion/          GSAP: entrada única (gsap.ts), intro, carteles de lugar y dom/ (reveals, marquee, header, puntero)
+  scripts/3d/              recorrido 3D: runtime, stage, world, flight, ciudad, valles, quebrada, serpiente, león, fogata y moments/
   styles/                  tokens, fuentes, base, un CSS por sección y world.css (paneles sobre el 3D)
   assets/                  fuentes Montserrat, logo PL y máscara del león
 public/
