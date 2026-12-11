@@ -98,6 +98,8 @@ const PAVEMENT = { near: -26, far: 255, nearHalf: 44, farHalf: 230, tile: 9 } as
 
 /** Beyond this distance from the hero eye the layers are switched off (only ever while out of the frustum). */
 const ZONE = 70;
+/** Within this distance of the hero eye (the hero hold and its intro descent) the layers are on even in view. */
+const HOME = 20;
 
 /** How much of the sun's colour warms the paint, and the overall gain that keeps it bright through ACES. */
 const WARMTH = 0.16;
@@ -397,13 +399,17 @@ export async function createCity(tier: Tier, renderer: WebGLRenderer, view: Stop
     group,
     update(camera, atmosphere, reduced) {
       // Round the plaza the layers are on; far from it they are off. The switch waits until a layer is outside the
-      // frustum (a cut in reduced motion switches at once: the whole picture changes anyway).
-      const near = camera.position.distanceTo(view.eye) < ZONE;
+      // frustum (a cut in reduced motion switches at once: the whole picture changes anyway). Back on the hero shot
+      // they are always on: the camera may have come back with a layer still in view (a jump after a reload or a
+      // resize, a slow frame), and the plaza must never stay empty there.
+      const distance = camera.position.distanceTo(view.eye);
+      const near = distance < ZONE;
+      const home = distance < HOME;
       viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(viewProjection);
       let shown = false;
       for (const layer of layers) {
-        if (layer.mesh.visible !== near && (reduced || !inView(layer))) layer.mesh.visible = near;
+        if (layer.mesh.visible !== near && (reduced || home || !inView(layer))) layer.mesh.visible = near;
         shown ||= layer.mesh.visible;
       }
       if (!shown) return;
