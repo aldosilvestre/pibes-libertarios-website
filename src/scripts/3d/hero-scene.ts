@@ -1,12 +1,17 @@
 /**
- * Hero stop: the giant Gadsden serpent coiled on the rocky crown of the summit.
+ * Hero stop: the giant Gadsden serpent (a rattlesnake in brand yellow) coiled on the rocky crown of the summit.
  *
- *  - body = one tube swept along a spline (coil that spirals up, S-shaped neck ready to strike, thin tail),
- *    with a radius profile, a dorsal "up" frame and UVs that keep the scales square at any thickness
- *  - skin = canvas texture (brand yellow, cream belly, dark dorsal diamonds, scale shading) + scale bump map
- *  - head, eyes, forked tongue and a rattle are separate meshes; the neck, tongue and rattle move in `update`
- *  - the coil is built from the ground height of the summit crown (`summitHeight`) so it really rests on the rock
- *  - tier 'low' (phones): fewer rings and radial segments, smaller textures, no shadows
+ *  - body = one tube swept along a spline (coil spiralling up, S-shaped neck, thin tail). The cross-section is a
+ *    loaf, not a circle (flat belly, rounded back) and the radius tapers to a thin neck behind a broad head
+ *  - skin = procedural maps: brand-yellow colour with dark dorsal diamonds, overlapping keeled dorsal scales and
+ *    wide ventral scutes in a normal map (height in its alpha drives the roughness: glossy scale tips, matte gaps),
+ *    plus warm light wrap and a back-lit rim (see `./moments/shared`)
+ *  - head = parametric surface: spade shape wide at the jaw hinge, flat crown, brow ridges over the eyes, heat pits,
+ *    nostrils, a mouth line with a tucked lower jaw; its own scale map (crown scales, plates, lip scales, eye stripe);
+ *    glossy eyes with an amber iris and a vertical slit pupil
+ *  - reacts (S8): the head follows the cursor (or the phone's tilt), the coil tightens and the neck draws back with
+ *    the scroll speed, the tongue flicks when the cursor comes close. Reduced motion: the static pose
+ *  - tier 'low' (phones): fewer rings and segments, smaller maps, no reflections, no shadows
  */
 import {
   BufferAttribute,
@@ -16,24 +21,33 @@ import {
   CylinderGeometry,
   Group,
   LatheGeometry,
+  Matrix4,
   Mesh,
-  MeshBasicMaterial,
+  MeshDepthMaterial,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
+  Quaternion,
   RepeatWrapping,
   SphereGeometry,
   SRGBColorSpace,
-  TubeGeometry,
   Vector2,
   Vector3,
+  type Material,
+  type Texture,
 } from 'three';
 import { CROWN_RADIUS, SUMMIT, summitHeight } from './field';
-import { lerp, smoothstep } from './noise';
-import { createRockMaterial } from './terrain';
+import type { MomentFrame } from './moments/logo';
+import { SCENE_PARS, SKIN_LIGHT, sceneUniforms } from './moments/shared';
+import { heightFromCanvas, normalMapFromHeight } from './moments/textures';
+import { createRandom, lerp, smoothstep } from './noise';
+import { createRockMaterial, gridOcclusion } from './terrain';
 import type { Tier } from './runtime';
+
+export type StopFrame = MomentFrame;
 
 export interface StopObject {
   group: Group;
-  update(time: number, reduced: boolean): void;
+  update(frame: StopFrame): void;
 }
 
 /** Detailed patch of the summit (the coarse terrain cannot resolve the crown the serpent rests on). */
@@ -42,6 +56,7 @@ function createSummit(tier: Tier): Mesh {
   const n = Math.round((CROWN_RADIUS * 2) / cell) + 1;
   const positions = new Float32Array(n * n * 3);
   const normals = new Float32Array(n * n * 3);
+  const heights = new Float32Array(n * n);
   const eps = cell;
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
@@ -50,7 +65,9 @@ function createSummit(tier: Tier): Mesh {
       const d = Math.hypot(x - SUMMIT.x, z - SUMMIT.z);
       const k = (j * n + i) * 3;
       // the rim sinks a little below the coarse terrain so the two surfaces never cross visibly
-      positions.set([x, summitHeight(x, z) - 0.35 * smoothstep(CROWN_RADIUS - 4, CROWN_RADIUS, d), z], k);
+      const y = summitHeight(x, z) - 0.35 * smoothstep(CROWN_RADIUS - 4, CROWN_RADIUS, d);
+      heights[j * n + i] = y;
+      positions.set([x, y, z], k);
       const dx = summitHeight(x + eps, z) - summitHeight(x - eps, z);
       const dz = summitHeight(x, z + eps) - summitHeight(x, z - eps);
       const inv = 1 / Math.hypot(dx, 2 * eps, dz);
@@ -69,9 +86,10 @@ function createSummit(tier: Tier): Mesh {
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+  geometry.setAttribute('aAO', new BufferAttribute(gridOcclusion(heights, n, n, cell, tier === 'high' ? [2, 5, 12] : [1, 3, 6]), 1));
   geometry.setIndex(new BufferAttribute(index, 1));
   geometry.computeBoundingSphere();
-  const material = createRockMaterial({ bump: 12, low: tier !== 'high' });
+  const material = createRockMaterial({ bump: 12, low: tier !== 'high', ao: true });
   material.polygonOffset = true;
   material.polygonOffsetFactor = -2;
   material.polygonOffsetUnits = -2;
@@ -81,41 +99,50 @@ function createSummit(tier: Tier): Mesh {
   return mesh;
 }
 
-const COLS = 24; // scales across the circumference
+const COLS = 24; // dorsal / lateral scale columns round the body
 const ROWS = 12; // scale rows per texture tile
+const BELLY = 0.15; // half-width of the ventral band in u (the belly is centred on u = 0 / 1)
 
-/** Brand-yellow rattlesnake skin and its bump map: both tile along the body. */
-function createSkin(tier: Tier): { map: CanvasTexture; bump: CanvasTexture } {
-  const W = tier === 'high' ? 576 : 384;
+const make = (canvas: HTMLCanvasElement, anisotropy: number) => {
+  const texture = new CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  return texture;
+};
+
+/**
+ * Body skin, tiling along the body (v) and round it (u, dorsal line at u = 0.5).
+ * In the canvas, up = towards the head; scale tips point down (towards the tail) and overlap the row below.
+ */
+function createSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; normal: Texture } {
+  const W = tier === 'high' ? 640 : 320;
   const H = (W * 5) / 8;
   const cw = W / COLS;
   const ch = H / ROWS;
-
-  const scaleShape = (g: CanvasRenderingContext2D, x: number, y: number) => {
-    g.beginPath();
-    g.moveTo(x, y - ch * 0.6);
-    g.bezierCurveTo(x + cw * 0.66, y - ch * 0.25, x + cw * 0.5, y + ch * 0.35, x, y + ch * 0.6);
-    g.bezierCurveTo(x - cw * 0.5, y + ch * 0.35, x - cw * 0.66, y - ch * 0.25, x, y - ch * 0.6);
-    g.closePath();
-  };
-  const eachScale = (fn: (x: number, y: number) => void) => {
-    for (let r = 0; r < ROWS; r++)
-      for (let c = -1; c <= COLS; c++)
-        for (const wrap of [-H, 0, H]) fn((c + (r % 2) * 0.5 + 0.5) * cw, (r + 0.5) * ch + wrap);
-  };
+  const random = createRandom(41);
 
   const color = document.createElement('canvas');
   color.width = W;
   color.height = H;
   const g = color.getContext('2d')!;
-  g.fillStyle = '#f0c819';
+  const height = document.createElement('canvas');
+  height.width = W;
+  height.height = H;
+  const b = height.getContext('2d', { willReadFrequently: true })!;
+
+  // --- colour pattern -----------------------------------------------------------------------------------------
+  const side = g.createLinearGradient(0, 0, W, 0);
+  side.addColorStop(0, '#f1e3b2');
+  side.addColorStop(BELLY - 0.03, '#efe0a6');
+  side.addColorStop(BELLY + 0.05, '#f3cd22');
+  side.addColorStop(0.5, '#dcae12'); // the back is a shade deeper than the flanks
+  side.addColorStop(1 - BELLY - 0.05, '#f3cd22');
+  side.addColorStop(1 - BELLY + 0.03, '#efe0a6');
+  side.addColorStop(1, '#f1e3b2');
+  g.fillStyle = side;
   g.fillRect(0, 0, W, H);
-  // belly (u near 0 / 1): pale cream with a soft edge
-  const belly = g.createLinearGradient(0, 0, W, 0);
-  for (const [stop, a] of [[0, 1], [0.1, 1], [0.17, 0], [0.83, 0], [0.9, 1], [1, 1]] as const) belly.addColorStop(stop, `rgba(244, 232, 176, ${a})`);
-  g.fillStyle = belly;
-  g.fillRect(0, 0, W, H);
-  // dorsal diamonds (u = 0.5): dark core, cream outline; repeated twice per tile
+  // dorsal diamonds (u = 0.5): dark core, cream outline, two per tile; flank blotches between them
   for (const cy of [H * 0.25, H * 0.75]) {
     const diamond = (sx: number, sy: number) => {
       g.beginPath();
@@ -125,57 +152,391 @@ function createSkin(tier: Tier): { map: CanvasTexture; bump: CanvasTexture } {
       g.closePath();
     };
     diamond(W * 0.2, H * 0.27);
-    g.fillStyle = '#f5e9a0';
+    g.fillStyle = '#f6eaa8';
     g.fill();
-    diamond(W * 0.16, H * 0.22);
-    g.fillStyle = '#35200a';
+    diamond(W * 0.165, H * 0.225);
+    const core = g.createRadialGradient(W * 0.5, cy, 0, W * 0.5, cy, H * 0.22);
+    core.addColorStop(0, '#5a3a12');
+    core.addColorStop(1, '#2c1806');
+    g.fillStyle = core;
     g.fill();
-    // flank spots between the diamonds
-    for (const side of [-1, 1]) {
+    for (const s of [-1, 1]) {
       g.beginPath();
-      g.ellipse(W * 0.5 + side * W * 0.27, cy + H * 0.25 * (cy < H / 2 ? 1 : -1), W * 0.035, H * 0.05, 0, 0, Math.PI * 2);
-      g.fillStyle = 'rgba(60, 36, 8, .75)';
+      g.ellipse(W * 0.5 + s * W * 0.27, cy + H * 0.25 * (cy < H / 2 ? 1 : -1), W * 0.04, H * 0.06, 0, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(70, 42, 10, .7)';
       g.fill();
     }
   }
-  // scale shading on top: bright centre, dark edge, thin outline
-  eachScale((x, y) => {
+
+  // --- scales: colour shading and height, in overlap order (lowest row first, so each tip covers the row below) ----
+  b.fillStyle = '#181818';
+  b.fillRect(0, 0, W, H);
+  const scales: Array<[number, number, number]> = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = -1; c <= COLS; c++) {
+      const x = (c + (r % 2) * 0.5 + 0.5) * cw;
+      const u = (((x / W) % 1) + 1) % 1;
+      if (u < BELLY || u > 1 - BELLY) continue;
+      const jitter = random();
+      for (const wrap of [-H, 0, H]) scales.push([x, (r + 0.5) * ch + wrap, jitter]);
+    }
+  }
+  scales.sort((p, q) => q[1] - p[1]);
+  const scaleShape = (ctx: CanvasRenderingContext2D, x: number, y: number, k = 1) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y - ch * 0.62 * k);
+    ctx.bezierCurveTo(x + cw * 0.64 * k, y - ch * 0.5 * k, x + cw * 0.52 * k, y + ch * 0.32 * k, x, y + ch * 0.8 * k);
+    ctx.bezierCurveTo(x - cw * 0.52 * k, y + ch * 0.32 * k, x - cw * 0.64 * k, y - ch * 0.5 * k, x, y - ch * 0.62 * k);
+    ctx.closePath();
+  };
+  for (const [x, y, jitter] of scales) {
+    // colour: shade at the base (tucked under the scale above), lit tip, dark rim at the free edge
     scaleShape(g, x, y);
-    const fill = g.createRadialGradient(x - cw * 0.08, y - ch * 0.18, 0, x, y, ch * 0.62);
-    fill.addColorStop(0, 'rgba(255, 252, 220, .34)');
-    fill.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
-    fill.addColorStop(1, 'rgba(40, 22, 0, .5)');
-    g.fillStyle = fill;
+    const shade = g.createLinearGradient(x, y - ch * 0.62, x, y + ch * 0.8);
+    shade.addColorStop(0, 'rgba(60, 36, 0, .42)');
+    shade.addColorStop(0.55, 'rgba(255, 245, 200, .06)');
+    shade.addColorStop(1, 'rgba(255, 250, 215, .2)');
+    g.fillStyle = shade;
     g.fill();
-    g.strokeStyle = 'rgba(40, 24, 0, .5)';
+    g.fillStyle = jitter > 0.5 ? `rgba(255, 248, 210, ${(jitter - 0.5) * 0.14})` : `rgba(40, 24, 0, ${(0.5 - jitter) * 0.14})`;
+    g.fill();
+    g.strokeStyle = 'rgba(48, 28, 2, .55)';
     g.lineWidth = Math.max(1, cw * 0.05);
     g.stroke();
-  });
-
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = W;
-  bumpCanvas.height = H;
-  const b = bumpCanvas.getContext('2d')!;
-  b.fillStyle = '#000';
-  b.fillRect(0, 0, W, H);
-  eachScale((x, y) => {
+    // height: rises from the base to the free tip, rounded across, with a keel down the middle
     scaleShape(b, x, y);
-    const fill = b.createRadialGradient(x, y - ch * 0.05, 0, x, y, ch * 0.6);
-    fill.addColorStop(0, '#fff');
-    fill.addColorStop(1, '#1a1a1a');
-    b.fillStyle = fill;
+    const rise = b.createLinearGradient(x, y - ch * 0.62, x, y + ch * 0.8);
+    rise.addColorStop(0, '#3c3c3c');
+    rise.addColorStop(1, '#e6e6e6');
+    b.fillStyle = rise;
     b.fill();
-  });
+    b.save();
+    b.clip();
+    const across = b.createLinearGradient(x - cw * 0.6, 0, x + cw * 0.6, 0);
+    across.addColorStop(0, 'rgba(0, 0, 0, .55)');
+    across.addColorStop(0.5, 'rgba(0, 0, 0, 0)');
+    across.addColorStop(1, 'rgba(0, 0, 0, .55)');
+    b.fillStyle = across;
+    b.fillRect(x - cw, y - ch, cw * 2, ch * 2);
+    b.restore();
+    b.strokeStyle = 'rgba(255, 255, 255, .35)';
+    b.lineWidth = Math.max(1, cw * 0.08);
+    b.beginPath();
+    b.moveTo(x, y - ch * 0.3);
+    b.lineTo(x, y + ch * 0.62);
+    b.stroke();
+  }
 
-  const make = (canvas: HTMLCanvasElement, srgb: boolean) => {
-    const texture = new CanvasTexture(canvas);
-    texture.wrapS = texture.wrapT = RepeatWrapping;
-    texture.anisotropy = tier === 'high' ? 8 : 2;
-    if (srgb) texture.colorSpace = SRGBColorSpace;
-    return texture;
-  };
-  return { map: make(color, true), bump: make(bumpCanvas, false) };
+  // --- ventral scutes: wide plates across the belly, each overlapping the next towards the tail ---------------------
+  const bw = BELLY * W;
+  for (let r = ROWS; r >= -1; r--) {
+    const y = (r + 0.5) * ch;
+    for (const cx of [0, W]) {
+      const plate = (ctx: CanvasRenderingContext2D) => {
+        ctx.beginPath();
+        ctx.moveTo(cx - bw, y - ch * 0.55);
+        ctx.lineTo(cx + bw, y - ch * 0.55);
+        ctx.lineTo(cx + bw, y + ch * 0.45);
+        ctx.quadraticCurveTo(cx, y + ch * 0.72, cx - bw, y + ch * 0.45);
+        ctx.closePath();
+      };
+      plate(g);
+      const tone = g.createLinearGradient(0, y - ch * 0.55, 0, y + ch * 0.6);
+      tone.addColorStop(0, 'rgba(120, 96, 40, .32)');
+      tone.addColorStop(1, 'rgba(255, 250, 230, .12)');
+      g.fillStyle = tone;
+      g.fill();
+      g.strokeStyle = 'rgba(90, 70, 30, .45)';
+      g.lineWidth = Math.max(1, ch * 0.05);
+      g.stroke();
+      plate(b);
+      const rise = b.createLinearGradient(0, y - ch * 0.55, 0, y + ch * 0.6);
+      rise.addColorStop(0, '#505050');
+      rise.addColorStop(1, '#d8d8d8');
+      b.fillStyle = rise;
+      b.fill();
+    }
+  }
+
+  const heights = heightFromCanvas(height);
+  return { map: make(color, anisotropy), normal: normalMapFromHeight(heights, W, H, 1.7 * (W / 640), true, anisotropy) };
 }
+
+/* ── Head ───────────────────────────────────────────────────────────────────────────────────────────────────── */
+
+// Head surface parameters: u round the head (0 chin, 0.25 right side, 0.5 crown, 0.75 left side), t from the back
+// of the skull (0) to the snout tip (1). `uR` mirrors u onto the right half so both sides share every feature.
+const EYE = { uR: 0.318, t: 0.56 };
+const BROW = { uR: 0.37, t: 0.55 };
+const PIT = { uR: 0.262, t: 0.775 };
+const NOSTRIL = { uR: 0.31, t: 0.935 };
+const MOUTH = 0.205;
+const HEAD_HALF_LENGTH = 0.95;
+
+const bump = (du: number, dt: number) => Math.exp(-du * du - dt * dt);
+
+/** Point on the head surface. */
+function headPoint(u: number, v: number, out: Vector3): Vector3 {
+  const t = Math.min(0.996, Math.max(0.004, v));
+  const angle = u * Math.PI * 2;
+  const c = Math.sin(angle);
+  const s = -Math.cos(angle);
+  const uR = u <= 0.5 ? u : 1 - u;
+  const zn = 2 * t - 1;
+  const envelope = (1 - Math.abs(zn) ** 2.6) ** (1 / 2.6); // blunt at both ends
+  const n = s > 0 ? 3.1 : 2.4; // flat crown, rounder throat
+  const sx = Math.sign(c) * Math.abs(c) ** (2 / n);
+  const sy = Math.sign(s) * Math.abs(s) ** (2 / n);
+  const width = 0.3 + 0.24 * smoothstep(0, 0.32, t) - 0.3 * smoothstep(0.32, 1, t); // widest at the jaw hinge
+  const top = 0.19 + 0.06 * smoothstep(0, 0.4, t) - 0.12 * smoothstep(0.45, 1, t);
+  const bottom = 0.2 - 0.12 * smoothstep(0.1, 1, t);
+  let k = 1;
+  k += 0.13 * bump((uR - BROW.uR) / 0.04, (t - BROW.t) / 0.08); // brow ridge (supraocular scale)
+  k -= 0.07 * bump((uR - EYE.uR) / 0.03, (t - EYE.t) / 0.04); // eye socket
+  k -= 0.09 * bump((uR - PIT.uR) / 0.012, (t - PIT.t) / 0.018); // heat pit
+  k -= 0.12 * bump((uR - NOSTRIL.uR) / 0.016, (t - NOSTRIL.t) / 0.014); // nostril
+  k -= 0.05 * bump((uR - MOUTH) / 0.011, 0) * smoothstep(0.16, 0.3, t); // mouth line
+  const jaw = 1 - 0.07 * smoothstep(MOUTH, MOUTH - 0.035, uR) * smoothstep(0.1, 0.3, t); // lower jaw tucked in
+  return out.set(width * sx * envelope * k * jaw, (s > 0 ? top : bottom) * sy * envelope * k - 0.03 * smoothstep(0.7, 1, t), zn * HEAD_HALF_LENGTH);
+}
+
+const hp = [new Vector3(), new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+/** Outward normal of the head surface (central differences). */
+function headNormal(u: number, vIn: number, out: Vector3): Vector3 {
+  const e = 1e-3;
+  const v = Math.min(0.996 - e, Math.max(0.004 + e, vIn)); // the surface is clamped there: keep both samples apart
+  headPoint(u + e, v, hp[0]).sub(headPoint(u - e, v, hp[1]));
+  headPoint(u, v + e, hp[2]).sub(headPoint(u, v - e, hp[3]));
+  out.crossVectors(hp[0], hp[2]).normalize();
+  headPoint(u, v, hp[4]);
+  if (out.dot(hp[4].set(hp[4].x, hp[4].y, hp[4].z * 0.3)) < 0) out.negate();
+  return out;
+}
+
+function headGeometry(tier: Tier): BufferGeometry {
+  const nu = tier === 'high' ? 64 : 32;
+  const nv = tier === 'high' ? 44 : 22;
+  const positions = new Float32Array((nu + 1) * (nv + 1) * 3);
+  const normals = new Float32Array(positions.length);
+  const uvs = new Float32Array((nu + 1) * (nv + 1) * 2);
+  const p = new Vector3();
+  const nrm = new Vector3();
+  for (let i = 0; i <= nv; i++) {
+    for (let j = 0; j <= nu; j++) {
+      const k = i * (nu + 1) + j;
+      const u = j / nu;
+      const v = i / nv;
+      headPoint(u, v, p);
+      headNormal(u, v, nrm);
+      positions.set([p.x, p.y, p.z], k * 3);
+      normals.set([nrm.x, nrm.y, nrm.z], k * 3);
+      uvs.set([u, v], k * 2);
+    }
+  }
+  const index: number[] = [];
+  for (let i = 0; i < nv; i++) {
+    for (let j = 0; j < nu; j++) {
+      const a = i * (nu + 1) + j;
+      const b = a + 1;
+      const c = a + nu + 1;
+      const d = c + 1;
+      index.push(a, b, c, b, d, c);
+    }
+  }
+  // wind the triangles so they face outwards (checked on one quad on the side of the head)
+  const probe = (Math.floor(nv / 2) * (nu + 1) + Math.floor(nu / 4)) * 3;
+  const at = (k: number, out: Vector3) => out.set(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]);
+  const a0 = at(probe / 3, new Vector3());
+  const e1 = at(probe / 3 + 1, new Vector3()).sub(a0);
+  const e2 = at(probe / 3 + nu + 1, new Vector3()).sub(a0);
+  if (new Vector3().crossVectors(e1, e2).dot(new Vector3(normals[probe], normals[probe + 1], normals[probe + 2])) < 0) {
+    for (let t = 0; t < index.length; t += 3) [index[t + 1], index[t + 2]] = [index[t + 2], index[t + 1]];
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
+  geometry.setIndex(index);
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** Head scales, in head UV space (x = u, canvas top = snout). Colour and height drawn from the same shapes. */
+function createHeadSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; normal: Texture } {
+  const S = tier === 'high' ? 512 : 256;
+  const color = document.createElement('canvas');
+  const height = document.createElement('canvas');
+  color.width = color.height = height.width = height.height = S;
+  const g = color.getContext('2d')!;
+  const b = height.getContext('2d', { willReadFrequently: true })!;
+  const random = createRandom(43);
+  const X = (u: number) => u * S;
+  const Y = (t: number) => (1 - t) * S;
+  const mirrored = (uR: number) => [uR, 1 - uR];
+
+  const across = g.createLinearGradient(0, 0, S, 0);
+  across.addColorStop(0, '#f1e4b4');
+  across.addColorStop(0.17, '#efdca0');
+  across.addColorStop(0.24, '#f1c81e');
+  across.addColorStop(0.5, '#dcae14');
+  across.addColorStop(0.76, '#f1c81e');
+  across.addColorStop(0.83, '#efdca0');
+  across.addColorStop(1, '#f1e4b4');
+  g.fillStyle = across;
+  g.fillRect(0, 0, S, S);
+  b.fillStyle = '#202020';
+  b.fillRect(0, 0, S, S);
+
+  /**
+   * One scale / plate. Head scales overlap towards the back of the head (their free edge points to lower t), so they
+   * are drawn from the back forwards: colour gets a soft lit centre and a dark free edge, height rises to that edge.
+   */
+  const plate = (u: number, t: number, du: number, dt: number, tone: string, keeled = false) => {
+    const x = X(u);
+    const y = Y(t);
+    const w = du * S;
+    const h = dt * S;
+    for (const [ctx, isColor] of [[g, true], [b, false]] as const) {
+      ctx.beginPath();
+      ctx.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2);
+      if (isColor) {
+        ctx.fillStyle = tone;
+        ctx.fill();
+        const shade = ctx.createLinearGradient(x, y - h / 2, x, y + h / 2);
+        shade.addColorStop(0, 'rgba(60, 36, 0, .26)');
+        shade.addColorStop(0.6, 'rgba(255, 250, 220, .08)');
+        shade.addColorStop(1, 'rgba(255, 250, 220, .16)');
+        ctx.fillStyle = shade;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(50, 30, 4, .5)';
+        ctx.lineWidth = Math.max(1, S / 420);
+        ctx.stroke();
+      } else {
+        const rise = ctx.createLinearGradient(x, y - h / 2, x, y + h / 2);
+        rise.addColorStop(0, '#6a6a6a');
+        rise.addColorStop(1, '#c8c8c8');
+        ctx.fillStyle = rise;
+        ctx.fill();
+        if (keeled) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, .3)';
+          ctx.lineWidth = Math.max(1, w * 0.12);
+          ctx.beginPath();
+          ctx.moveTo(x, y - h * 0.3);
+          ctx.lineTo(x, y + h * 0.4);
+          ctx.stroke();
+        }
+      }
+    }
+  };
+
+  // throat: small gular scales
+  for (let t = 0.04; t < 0.9; t += 0.034) for (let uR = 0.01; uR < MOUTH - 0.03; uR += 0.024) for (const u of mirrored(uR + (random() - 0.5) * 0.004)) plate(u, t + (random() - 0.5) * 0.008, 0.028, 0.044, '#efe2b0');
+  // crown and temples: small, keeled, tightly packed scales; they stop at the snout plates
+  for (let t = 0.03; t < 0.76; t += 0.03) {
+    const row = Math.round(t / 0.03) % 2;
+    for (let uR = MOUTH + 0.034 + row * 0.01; uR <= 0.505; uR += 0.02) {
+      if (Math.abs(uR - EYE.uR) < 0.03 && Math.abs(t - EYE.t) < 0.05) continue;
+      const jitter = (random() - 0.5) * 0.005;
+      for (const u of mirrored(Math.min(0.5, uR + jitter))) plate(u, t + (random() - 0.5) * 0.008, 0.026, 0.05, random() > 0.5 ? '#e9bd18' : '#dfb215', true);
+    }
+  }
+  // loreal and preocular scales between the eye and the snout, on the side of the head
+  for (let t = 0.6; t < 0.92; t += 0.045) for (let uR = MOUTH + 0.03; uR < 0.33; uR += 0.026) for (const u of mirrored(uR)) plate(u, t, 0.03, 0.055, '#e8bd1a');
+  for (const u of mirrored(BROW.uR + 0.01)) plate(u, BROW.t, 0.07, 0.15, '#eec51c'); // supraocular shields
+  for (const u of mirrored(0.455)) plate(u, 0.8, 0.07, 0.1, '#eec51c'); // prefrontals
+  for (const u of mirrored(0.47)) plate(u, 0.9, 0.05, 0.07, '#efc81e'); // internasals
+  // lip scales along the mouth (upper and lower labials)
+  for (let t = 0.24; t < 0.98; t += 0.06) {
+    for (const u of mirrored(MOUTH + 0.016)) plate(u, t, 0.028, 0.055, '#f2e4ac');
+    for (const u of mirrored(MOUTH - 0.016)) plate(u, t + 0.03, 0.026, 0.055, '#ede0aa');
+  }
+  // eye stripe: a dark band from behind the eye down to the corner of the mouth, edged in cream
+  for (const side of [0, 1]) {
+    const u = (uR: number) => X(side ? 1 - uR : uR);
+    for (const [width, style] of [[0.05, 'rgba(240, 226, 170, .8)'], [0.032, 'rgba(66, 38, 8, .85)']] as const) {
+      g.strokeStyle = style;
+      g.lineWidth = width * S;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(u(EYE.uR - 0.004), Y(EYE.t - 0.03));
+      g.quadraticCurveTo(u(0.255), Y(0.36), u(MOUTH + 0.008), Y(0.18));
+      g.stroke();
+    }
+  }
+  // mouth line, nostrils, heat pits: dark in colour, deep in height
+  for (const [ctx, style] of [[g, '#2a1604'], [b, '#000']] as const) {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = S * 0.006;
+    for (const side of [0, 1]) {
+      const u = side ? 1 - MOUTH : MOUTH;
+      ctx.beginPath();
+      ctx.moveTo(X(u), Y(0.17));
+      ctx.lineTo(X(u), Y(0.995));
+      ctx.stroke();
+    }
+    ctx.fillStyle = style;
+    for (const u of mirrored(NOSTRIL.uR)) {
+      ctx.beginPath();
+      ctx.ellipse(X(u), Y(NOSTRIL.t), S * 0.009, S * 0.012, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const u of mirrored(PIT.uR)) {
+      ctx.beginPath();
+      ctx.ellipse(X(u), Y(PIT.t), S * 0.007, S * 0.012, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  const heights = heightFromCanvas(height);
+  return { map: make(color, anisotropy), normal: normalMapFromHeight(heights, S, S, 1.4 * (S / 512), true, anisotropy) };
+}
+
+/** Amber iris with radial fibres and a vertical slit pupil, centred on the sphere's +z (u = 0.25, v = 0.5). */
+function createIris(): CanvasTexture {
+  const W = 256;
+  const H = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#2a1606';
+  g.fillRect(0, 0, W, H);
+  const cx = W * 0.25;
+  const cy = H * 0.5;
+  const rx = W * 0.16;
+  const ry = H * 0.33;
+  g.save();
+  g.translate(cx, cy);
+  g.scale(rx, ry);
+  const iris = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  iris.addColorStop(0, '#f6c040');
+  iris.addColorStop(0.55, '#d78a18');
+  iris.addColorStop(0.92, '#7a4208');
+  iris.addColorStop(1, '#2a1606');
+  g.fillStyle = iris;
+  g.beginPath();
+  g.arc(0, 0, 1, 0, Math.PI * 2);
+  g.fill();
+  const random = createRandom(7);
+  g.lineWidth = 0.012;
+  for (let i = 0; i < 90; i++) {
+    const a = random() * Math.PI * 2;
+    g.strokeStyle = random() > 0.5 ? 'rgba(90, 44, 4, .35)' : 'rgba(255, 220, 120, .3)';
+    g.beginPath();
+    g.moveTo(Math.cos(a) * 0.2, Math.sin(a) * 0.2);
+    g.lineTo(Math.cos(a) * 0.95, Math.sin(a) * 0.95);
+    g.stroke();
+  }
+  g.restore();
+  g.fillStyle = '#050302';
+  g.beginPath();
+  g.ellipse(cx, cy, W * 0.017, H * 0.24, 0, 0, Math.PI * 2);
+  g.fill();
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
+/* ── Body ───────────────────────────────────────────────────────────────────────────────────────────────────── */
 
 interface Ring {
   point: Vector3;
@@ -186,32 +547,48 @@ interface Ring {
   v: number;
 }
 
-/** Radius along the body (0 = tail tip, 1 = base of the head). */
+/** Radius along the body (0 = tail tip, 1 = base of the head): thin tail, thick middle, slender neck. */
 function bodyRadius(s: number): number {
-  const thick = 0.1 + 0.46 * smoothstep(0, 0.3, s) ** 0.8;
-  return thick * (1 - 0.34 * smoothstep(0.86, 0.99, s));
+  const thick = 0.08 + 0.5 * smoothstep(0, 0.34, s) ** 0.75;
+  return thick * (1 + 0.06 * Math.exp(-(((s - 0.45) / 0.15) ** 2))) * (1 - 0.42 * smoothstep(0.82, 0.985, s));
 }
 
-/** Swept tube along `curve` between sample indices [from, to], relative to `origin`. */
-function buildTube(rings: Ring[], from: number, to: number, radial: number, origin: Vector3): BufferGeometry {
+/** Cross-section: rounded back, flatter and slightly wider belly (a loaf rather than a circle). */
+const BACK = 1;
+const BELLY_DEPTH = 0.74;
+const WIDTH = 1.08;
+
+/**
+ * Swept tube along the rings [from, to], relative to `origin`. With `spine`, every vertex also gets `aSpine`:
+ * its ring centre (xyz) and how much the coil may squeeze there (w).
+ */
+function buildTube(rings: Ring[], from: number, to: number, radial: number, origin: Vector3, spine?: (s: number) => number): BufferGeometry {
   const count = to - from + 1;
   const positions = new Float32Array(count * (radial + 1) * 3);
   const normals = new Float32Array(positions.length);
   const uvs = new Float32Array(count * (radial + 1) * 2);
+  const spines = spine ? new Float32Array(count * (radial + 1) * 4) : undefined;
   const vOffset = rings[from].v;
   for (let i = 0; i < count; i++) {
     const ring = rings[from + i];
+    const weight = spine ? spine((from + i) / (rings.length - 1)) : 0;
     for (let j = 0; j <= radial; j++) {
       const angle = (j / radial - 0.5) * Math.PI * 2; // dorsal side at u = 0.5
-      const nx = Math.cos(angle);
-      const ny = Math.sin(angle);
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const a = c > 0 ? BACK : BELLY_DEPTH;
       const o = (i * (radial + 1) + j) * 3;
+      const nx = c / a;
+      const ny = s / WIDTH;
+      const inv = 1 / Math.hypot(nx, ny);
       for (let k = 0; k < 3; k++) {
-        const dir = ring.normal.getComponent(k) * nx + ring.binormal.getComponent(k) * ny;
-        normals[o + k] = dir;
-        positions[o + k] = ring.point.getComponent(k) - origin.getComponent(k) + dir * ring.radius;
+        const N = ring.normal.getComponent(k);
+        const B = ring.binormal.getComponent(k);
+        normals[o + k] = (N * nx + B * ny) * inv;
+        positions[o + k] = ring.point.getComponent(k) - origin.getComponent(k) + (N * c * a + B * s * WIDTH) * ring.radius;
       }
       uvs.set([j / radial, ring.v - vOffset], (i * (radial + 1) + j) * 2);
+      spines?.set([ring.point.x - origin.x, ring.point.y - origin.y, ring.point.z - origin.z, weight], (i * (radial + 1) + j) * 4);
     }
   }
   const index: number[] = [];
@@ -226,6 +603,7 @@ function buildTube(rings: Ring[], from: number, to: number, radial: number, orig
   geometry.setAttribute('position', new BufferAttribute(positions, 3));
   geometry.setAttribute('normal', new BufferAttribute(normals, 3));
   geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
+  if (spines) geometry.setAttribute('aSpine', new BufferAttribute(spines, 4));
   geometry.setIndex(index);
   return geometry;
 }
@@ -276,59 +654,102 @@ function bodyCurve(): { curve: CatmullRomCurve3; neckStart: Vector3 } {
   return { curve: new CatmullRomCurve3(points, false, 'centripetal'), neckStart: coilEnd };
 }
 
-function createHead(material: MeshStandardMaterial, tier: Tier): Group {
-  const head = new Group();
-  const geometry = new SphereGeometry(1, tier === 'high' ? 32 : 18, tier === 'high' ? 22 : 12);
-  const p = geometry.attributes.position;
-  const uv = geometry.attributes.uv;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    let y = p.getY(i);
-    const z = p.getZ(i);
-    const width = 0.5 * (0.5 + 0.5 * smoothstep(0.95, -0.25, z));
-    const tall = 0.32 * (0.72 + 0.28 * smoothstep(1, -0.4, z));
-    y *= y > 0 ? 0.82 : 0.7;
-    p.setXYZ(i, x * width, y * tall, z * 0.85);
-    uv.setXY(i, 0.14 + (x * width + 0.5) * 0.22, z * 0.85 * 0.64 + 0.3);
-  }
-  geometry.computeVertexNormals();
-  const skull = new Mesh(geometry, material);
-  head.add(skull);
+/* ── Materials ──────────────────────────────────────────────────────────────────────────────────────────────── */
 
-  // Eyes: amber with a vertical slit pupil.
-  const eyeMaterial = new MeshStandardMaterial({ color: 0xf2a516, roughness: 0.25, emissive: 0x6b3a00, emissiveIntensity: 0.6 });
-  const slitMaterial = new MeshBasicMaterial({ color: 0x050403 });
-  const eyeGeometry = new SphereGeometry(0.095, 14, 10);
-  const slitGeometry = new SphereGeometry(0.05, 10, 8);
-  for (const side of [-1, 1]) {
-    const eye = new Mesh(eyeGeometry, eyeMaterial);
-    eye.position.set(side * 0.3, 0.1, 0.34);
-    const slit = new Mesh(slitGeometry, slitMaterial);
-    slit.scale.set(0.3, 1.6, 0.5);
-    slit.position.set(side * 0.37, 0.1, 0.4);
-    head.add(eye, slit);
+const COIL_VERTEX = /* glsl */ `
+  #ifdef SERPENT_COIL
+  {
+    // tighten: the loop pulls in towards the coil's axis and the body swells (with a slow peristaltic wave)
+    float w = aSpine.w * uCoil;
+    vec3 c = aSpine.xyz;
+    vec3 off = transformed - c;
+    c.xz *= 1.0 - 0.085 * w;
+    transformed = c + off * ( 1.0 + w * ( 0.1 + 0.07 * sin( uv.y * 0.8 - uCoilTime * 5.0 ) ) );
   }
-  // Mouth line along the jaw.
-  const mouthMaterial = new MeshBasicMaterial({ color: 0x2a1604 });
-  for (const side of [-1, 1]) {
-    const line = new CatmullRomCurve3([
-      new Vector3(side * 0.04, -0.07, 0.8),
-      new Vector3(side * 0.2, -0.09, 0.45),
-      new Vector3(side * 0.36, -0.05, 0),
-      new Vector3(side * 0.42, -0.02, -0.4),
-    ]);
-    head.add(new Mesh(new TubeGeometry(line, 14, 0.018, 5), mouthMaterial));
+  #endif
+`;
+const COIL_PARS = /* glsl */ `
+  #ifdef SERPENT_COIL
+  attribute vec4 aSpine;
+  uniform float uCoil;
+  uniform float uCoilTime;
+  #endif
+`;
+
+function skinMaterial(maps: { map: Texture; normal: Texture }, envMap: Texture | null, coil: { uCoil: { value: number }; uCoilTime: { value: number } }, isCoil: boolean): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({
+    map: maps.map,
+    normalMap: maps.normal,
+    normalScale: new Vector2(1, 1),
+    roughness: 0.5,
+    metalness: 0,
+    // the skin colour at low strength keeps the brand yellow yellow in the shade and under orange light
+    emissive: 0xffffff,
+    emissiveMap: maps.map,
+    emissiveIntensity: 0.24,
+    envMap,
+    envMapIntensity: 0.35,
+  });
+  material.defines = { SKIN_WRAP: '0.9', SKIN_RIM: '1.0', ...(isCoil ? { SERPENT_COIL: '' } : {}) };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, sceneUniforms, coil);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${COIL_PARS}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${COIL_VERTEX}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${SCENE_PARS}`)
+      // scale tips (high in the normal map's alpha) are glossy, the skin between them matte
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= mix( 1.35, 0.55, texture2D( normalMap, vNormalMapUv ).a );')
+      .replace('#include <opaque_fragment>', `${SKIN_LIGHT}\n#include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => (isCoil ? 'serpent-coil' : 'serpent-skin');
+  return material;
+}
+
+/** Shadow caster for the coil that follows the same squeeze as the visible body. */
+function coilDepthMaterial(coil: { uCoil: { value: number }; uCoilTime: { value: number } }): MeshDepthMaterial {
+  const material = new MeshDepthMaterial();
+  material.defines = { SERPENT_COIL: '' };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, coil);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${COIL_PARS}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${COIL_VERTEX}`);
+  };
+  material.customProgramCacheKey = () => 'serpent-coil-depth';
+  return material;
+}
+
+function createHead(tier: Tier, material: MeshStandardMaterial, eyeMaterial: Material): Group {
+  const head = new Group();
+  head.add(new Mesh(headGeometry(tier), material));
+  // Eyes: set in the sockets under the brow ridges, looking out and a little forward.
+  const radius = 0.085;
+  const eyeGeometry = new SphereGeometry(radius, tier === 'high' ? 24 : 14, tier === 'high' ? 16 : 10);
+  const p = new Vector3();
+  const n = new Vector3();
+  const m = new Matrix4();
+  for (const u of [EYE.uR, 1 - EYE.uR]) {
+    headPoint(u, EYE.t, p);
+    headNormal(u, EYE.t, n);
+    const eye = new Mesh(eyeGeometry, eyeMaterial);
+    eye.position.copy(p).addScaledVector(n, -radius * 0.42);
+    const look = n.clone().add(new Vector3(0, 0, 0.55)).normalize();
+    m.lookAt(look.add(eye.position), eye.position, new Vector3(0, 1, 0));
+    eye.quaternion.setFromRotationMatrix(m);
+    head.add(eye);
   }
   return head;
 }
 
 function createTongue(): Group {
   const tongue = new Group();
-  const material = new MeshStandardMaterial({ color: 0xc4141f, roughness: 0.5, emissive: 0x5a0508 });
+  const material = new MeshStandardMaterial({ color: 0xb3121d, roughness: 0.35, emissive: 0x4a0406 });
+  const tip = new MeshStandardMaterial({ color: 0x1a0507, roughness: 0.4 });
   const stem = new Mesh(new CylinderGeometry(0.018, 0.018, 0.34, 6).rotateX(Math.PI / 2).translate(0, 0, 0.17), material);
   tongue.add(stem);
   for (const side of [-1, 1]) {
-    const fork = new Mesh(new CylinderGeometry(0.012, 0.004, 0.2, 5).rotateX(Math.PI / 2).translate(0, 0, 0.1), material);
+    const fork = new Mesh(new CylinderGeometry(0.012, 0.004, 0.2, 5).rotateX(Math.PI / 2).translate(0, 0, 0.1), tip);
     fork.position.z = 0.33;
     fork.rotation.y = side * 0.4;
     tongue.add(fork);
@@ -338,27 +759,33 @@ function createTongue(): Group {
 
 function createRattle(): Group {
   const rattle = new Group();
-  const material = new MeshStandardMaterial({ color: 0xe6d6a8, roughness: 0.5 });
-  const profile = [new Vector2(0.02, 0), new Vector2(0.12, 0.04), new Vector2(0.14, 0.16), new Vector2(0.1, 0.27), new Vector2(0.04, 0.3)];
-  const bead = new LatheGeometry(profile, 14);
-  for (let i = 0; i < 7; i++) {
+  const material = new MeshStandardMaterial({ color: 0xcdbb8a, roughness: 0.42, emissive: 0x2a2010 });
+  // interlocking keratin segments: a lobe and a waist each
+  const profile = [new Vector2(0.02, 0), new Vector2(0.1, 0.02), new Vector2(0.145, 0.09), new Vector2(0.13, 0.17), new Vector2(0.085, 0.23), new Vector2(0.1, 0.27), new Vector2(0.04, 0.3)];
+  const bead = new LatheGeometry(profile, 16).scale(1, 1, 0.62);
+  for (let i = 0; i < 8; i++) {
     const segment = new Mesh(bead, material);
-    const s = 0.7 + 0.5 * Math.sin((i / 6) * Math.PI);
+    const s = 0.62 + 0.5 * Math.sin((i / 7) * Math.PI * 0.85);
     segment.scale.set(s, 1, s);
-    segment.position.y = i * 0.21;
+    segment.position.y = i * 0.2;
     rattle.add(segment);
   }
   return rattle;
 }
 
-export function createSerpentStop(tier: Tier): StopObject & { summit: Mesh } {
+export interface SerpentStop extends StopObject {
+  summit: Mesh;
+  dispose(): void;
+}
+
+export function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy = 1): SerpentStop {
   const high = tier === 'high';
   const group = new Group();
   const summit = createSummit(tier);
 
   const { curve, neckStart } = bodyCurve();
-  const samples = high ? 560 : 260;
-  const radial = high ? 16 : 9;
+  const samples = high ? 600 : 280;
+  const radial = high ? 22 : 11;
   curve.arcLengthDivisions = samples;
   const total = curve.getLength();
   const rings: Ring[] = [];
@@ -387,36 +814,50 @@ export function createSerpentStop(tier: Tier): StopObject & { summit: Mesh } {
       split = i;
     }
   });
+  const splitS = split / samples;
 
-  const skin = createSkin(tier);
-  // emissive = the skin colour at low strength: the brand yellow stays yellow in shade and under orange light
-  const material = new MeshStandardMaterial({ map: skin.map, bumpMap: skin.bump, bumpScale: 2.4, roughness: 0.42, metalness: 0.02, emissive: 0xffffff, emissiveMap: skin.map, emissiveIntensity: 0.28 });
-  const origin = new Vector3();
-  const coil = new Mesh(buildTube(rings, 0, split, radial, origin), material);
+  const aniso = Math.min(high ? 8 : 2, anisotropy);
+  const skin = createSkin(tier, aniso);
+  const coilUniforms = { uCoil: { value: 0 }, uCoilTime: { value: 0 } };
+  const coilMaterial = skinMaterial(skin, envMap, coilUniforms, true);
+  const neckMaterial = skinMaterial(skin, envMap, coilUniforms, false);
+  const headMaterial = skinMaterial(createHeadSkin(tier, aniso), envMap, coilUniforms, false);
+  const iris = createIris();
+  const eyeMaterial = high
+    ? new MeshPhysicalMaterial({ map: iris, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03, envMap, envMapIntensity: 1.6 })
+    : new MeshStandardMaterial({ map: iris, roughness: 0.14 });
+
+  // the coil may squeeze everywhere except the raised tail (rattle) and the end that carries the neck
+  const squeeze = (s: number) => smoothstep(0.04, 0.12, s) * (1 - smoothstep(splitS - 0.1, splitS - 0.015, s));
+  const coil = new Mesh(buildTube(rings, 0, split, radial, new Vector3(), squeeze), coilMaterial);
+  const depthMaterial = high ? coilDepthMaterial(coilUniforms) : undefined;
+  if (depthMaterial) coil.customDepthMaterial = depthMaterial;
   const neckPivot = new Group();
   neckPivot.position.copy(rings[split].point);
-  const neck = new Mesh(buildTube(rings, split, samples, radial, rings[split].point), material);
+  const neck = new Mesh(buildTube(rings, split, samples, radial, rings[split].point), neckMaterial);
   neckPivot.add(neck);
   for (const m of [coil, neck]) {
     m.castShadow = high;
     m.receiveShadow = high;
   }
 
-  // Head sits on the last ring, facing along the neck's end tangent.
+  // Head: pivots at the end of the neck, facing along the neck's end tangent.
   const last = rings[samples];
-  const headGroup = createHead(material, tier);
-  headGroup.scale.setScalar(1.55);
-  headGroup.position.copy(last.point).sub(rings[split].point);
-  const forward = last.tangent.clone();
-  headGroup.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), forward);
-  headGroup.translateZ(0.5);
-  headGroup.traverse((o) => {
+  const headPivot = new Group();
+  headPivot.position.copy(last.point).sub(rings[split].point);
+  const restQuaternion = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), last.tangent);
+  headPivot.quaternion.copy(restQuaternion);
+  const head = createHead(tier, headMaterial, eyeMaterial);
+  head.scale.setScalar(1.55);
+  head.position.z = 0.5;
+  head.traverse((o) => {
     (o as Mesh).castShadow = high;
   });
   const tongue = createTongue();
-  tongue.position.set(0, -0.06, 0.82);
-  headGroup.add(tongue);
-  neckPivot.add(headGroup);
+  tongue.position.set(0, -0.08, 0.84);
+  head.add(tongue);
+  headPivot.add(head);
+  neckPivot.add(headPivot);
 
   // Rattle at the raised tail tip, pointing away from the body.
   const rattle = createRattle();
@@ -428,23 +869,93 @@ export function createSerpentStop(tier: Tier): StopObject & { summit: Mesh } {
   // The group sits at the summit's x / z; heights are absolute, so the summit patch goes to the scene separately.
   group.add(coil, neckPivot, rattle);
 
-  const neckBase = neckPivot.rotation.clone();
+  // --- reactions ---------------------------------------------------------------------------------------------
+  const restForward = new Vector3(0, 0, 1).applyQuaternion(restQuaternion);
+  const restYaw = Math.atan2(restForward.x, restForward.z);
+  const restPitch = Math.asin(restForward.y);
+  const pitchAxis = new Vector3().crossVectors(restForward, worldUp).normalize();
+  const heading = new Vector3(Math.cos(HEADING), 0, Math.sin(HEADING));
+  const neckTiltAxis = new Vector3().crossVectors(worldUp, heading).normalize();
+  const qYaw = new Quaternion();
+  const qPitch = new Quaternion();
+  const qNeck = new Quaternion();
+  const headWorld = new Vector3();
+  const ray = new Vector3();
+  const target = new Vector3();
+  const ndc = new Vector3();
+  let yaw = 0;
+  let pitch = 0;
+  let tension = 0;
+  let lastFlick = -10;
+  let wasEnergetic = false;
+  const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
   return {
     group,
     summit,
-    update(time, reduced) {
+    update({ time, dt, reduced, camera, input }) {
       if (reduced) {
-        neckPivot.rotation.copy(neckBase);
+        neckPivot.quaternion.identity();
+        headPivot.quaternion.copy(restQuaternion);
+        coilUniforms.uCoil.value = 0;
         tongue.scale.z = 0.001;
-        rattle.rotation.z = 0;
+        tongue.rotation.x = 0;
+        rattle.rotation.set(0, 0, 0);
+        yaw = pitch = tension = 0;
         return;
       }
-      // slow sway of the raised neck, a tongue flick every few seconds, a shiver in the rattle
-      neckPivot.rotation.set(neckBase.x + Math.sin(time * 0.7 + 1) * 0.035, neckBase.y + Math.sin(time * 0.45) * 0.07, neckBase.z + Math.sin(time * 0.6) * 0.02);
+      const k = 1 - Math.exp(-dt * 4);
+      headPivot.getWorldPosition(headWorld);
+
+      // where the head should look: the point under the cursor (or the tilt), a quarter of the way out of the screen
+      // plane towards the viewer, so the serpent turns to the cursor and still shows its face
+      let yawTarget = 0;
+      let pitchTarget = 0;
+      if (input.steer > 0.001) {
+        ray.set(input.look.x, input.look.y, 0.5).unproject(camera).sub(camera.position).normalize();
+        target.copy(camera.position).addScaledVector(ray, camera.position.distanceTo(headWorld) * 0.75).sub(headWorld).normalize();
+        yawTarget = Math.max(-1.1, Math.min(1.1, wrapAngle(Math.atan2(target.x, target.z) - restYaw))) * input.steer;
+        pitchTarget = Math.max(-0.4, Math.min(0.45, Math.asin(Math.max(-1, Math.min(1, target.y))) - restPitch)) * input.steer;
+      }
+      yaw += (yawTarget - yaw) * k;
+      pitch += (pitchTarget - pitch) * k;
+
+      // cursor close to the head: tense up and flick the tongue
+      ndc.copy(headWorld).project(camera);
+      const distance = Math.hypot((input.pointer.x - ndc.x) * camera.aspect, input.pointer.y - ndc.y) / 2;
+      const approach = input.presence * (1 - smoothstep(0.08, 0.42, distance));
+      if (approach > 0.45 && time - lastFlick > 1.3) lastFlick = time;
+      const energetic = input.energy > 0.5;
+      if (energetic && !wasEnergetic && time - lastFlick > 0.8) lastFlick = time;
+      wasEnergetic = energetic;
+
+      // scroll speed: the coil tightens, the neck draws back like before a strike
+      const tense = Math.min(1, input.energy * 1.15 + approach * 0.45);
+      tension += (tense - tension) * (1 - Math.exp(-dt * (tense > tension ? 6 : 1.4)));
+      coilUniforms.uCoil.value = tension;
+      coilUniforms.uCoilTime.value = time;
+
+      const sway = Math.sin(time * 0.45) * 0.07;
+      qYaw.setFromAxisAngle(worldUp, sway + yaw * 0.4);
+      qNeck.setFromAxisAngle(neckTiltAxis, -tension * 0.16 + Math.sin(time * 0.7 + 1) * 0.03);
+      neckPivot.quaternion.copy(qYaw).multiply(qNeck);
+      qYaw.setFromAxisAngle(worldUp, yaw * 0.6);
+      qPitch.setFromAxisAngle(pitchAxis, pitch + tension * 0.12);
+      headPivot.quaternion.copy(qYaw).multiply(qPitch).multiply(restQuaternion);
+
+      // tongue: an idle flick every few seconds, three fast ones when provoked
       const cycle = (time % 3.1) / 3.1;
-      tongue.scale.z = cycle < 0.16 ? Math.sin((cycle / 0.16) * Math.PI) ** 0.6 : 0.001;
-      rattle.rotation.z = Math.sin(time * 38) * 0.05;
-      rattle.rotation.x = Math.sin(time * 31) * 0.04;
+      const idle = cycle < 0.16 ? Math.sin((cycle / 0.16) * Math.PI) ** 0.6 : 0;
+      const since = time - lastFlick;
+      const provoked = since < 0.66 ? Math.abs(Math.sin((since / 0.22) * Math.PI)) ** 0.6 : 0;
+      tongue.scale.z = Math.max(0.001, idle, provoked);
+      tongue.rotation.x = provoked > 0 ? Math.sin(time * 42) * 0.18 : 0;
+      rattle.rotation.z = Math.sin(time * 38) * (0.05 + tension * 0.06);
+      rattle.rotation.x = Math.sin(time * 31) * (0.04 + tension * 0.05);
+    },
+    dispose() {
+      depthMaterial?.dispose();
+      iris.dispose();
     },
   };
 }

@@ -1,10 +1,13 @@
 /**
- * The Salta flight: terrain, physical sky, fog and light, plus the three stops the page flies to
- * (coiled serpent on the summit, lion carved in the rock, campfire of the community).
- * Everything is built procedurally, so the scene ships no model or texture files.
+ * The Salta flight: terrain, physical sky, fog and light, plus the stops the page flies to (coiled serpent on the
+ * summit, PL emblem at the manifesto, fireflies and a constellation at the posts, lion carved in the rock, campfire
+ * of the community). Everything is built procedurally, so the scene ships no model or texture files.
  *
  * Build order matters for the first impression: the heavy generators are awaited one by one with a yield
  * in between, so the main thread keeps painting the static page while the world is assembled.
+ *
+ * Per frame: the flight places the camera, then one shared input (pointer / tilt / scroll speed, `./moments/input`)
+ * and one set of shared light uniforms (`./moments/shared`) feed every stop. Nothing here allocates per frame.
  */
 import { DirectionalLight, FogExp2, HemisphereLight, MathUtils, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { SUN_HORIZONTAL } from './atmosphere';
@@ -13,6 +16,11 @@ import { createCampStop } from './community-scene';
 import { createFlight } from './flight';
 import { createSerpentStop } from './hero-scene';
 import { createLionStop } from './lion-scene';
+import { createPostsMoment } from './moments/constellation';
+import { SceneInput } from './moments/input';
+import { createLogoMoment, type MomentFrame } from './moments/logo';
+import { syncSceneUniforms } from './moments/shared';
+import { skyEnvironment } from './moments/textures';
 import { createScatter } from './scatter';
 import { createSky } from './sky';
 import type { SceneFactory, SceneHandle } from './stage';
@@ -30,6 +38,9 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 0.5, 1500);
   scene.fog = new FogExp2(0xffffff, 0.007);
+  const anisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
+  // Reflections for the glossy things (serpent scales, eyes, the PL emblem): a tiny golden-hour sky, high tier only.
+  const environment = high ? skyEnvironment() : null;
 
   const sky = createSky(ctx.tier);
   scene.add(sky.group);
@@ -40,17 +51,24 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
   await yieldToBrowser();
 
   // Stop 1: the serpent and its rock tower crown the summit.
-  const serpent = createSerpentStop(ctx.tier);
+  const serpent = createSerpentStop(ctx.tier, environment, anisotropy);
   serpent.group.position.set(SUMMIT.x, 0, SUMMIT.z);
   scene.add(serpent.summit, serpent.group);
   await yieldToBrowser();
 
+  // Manifesto and posts: the PL emblem with its motes, the fireflies and the constellation.
+  const logo = await createLogoMoment(ctx.tier, environment);
+  const posts = await createPostsMoment(ctx.tier);
+  scene.add(logo.group, posts.group);
+  await yieldToBrowser();
+
   // Stop 2: the lion relief on the cliff.
-  scene.add(await createLionStop(ctx.tier));
+  const lion = await createLionStop(ctx.tier);
+  scene.add(lion.mesh);
   await yieldToBrowser();
 
   // Stop 3: the community campfire (with its light: the light stays in the scene, only its intensity changes).
-  const camp = await createCampStop(ctx.tier, ctx.renderer.capabilities.getMaxAnisotropy());
+  const camp = await createCampStop(ctx.tier, anisotropy);
   scene.add(camp.group);
   await yieldToBrowser();
 
@@ -69,8 +87,10 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
     cam.near = 40;
     cam.far = 260;
     cam.updateProjectionMatrix();
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.05;
+    // the sun is very low, so it grazes the relief: more normal bias keeps the carving free of acne
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.09;
+    sun.shadow.radius = 1.5;
   }
   const hemi = new HemisphereLight(0xffffff, 0x222222, 1);
   scene.add(sun, sun.target, hemi);
@@ -81,6 +101,8 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
     fov: FOV,
   });
 
+  const input = new SceneInput(ctx.renderer.domElement);
+  const frame: MomentFrame = { time: 0, dt: 0, reduced: false, camera, input };
   const lightDirection = new Vector3();
   const sunRight = new Vector3();
   const sunUp = new Vector3();
@@ -106,11 +128,8 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
     camera,
     update(t, dt) {
       if (!flight.update(t, dt)) return false;
+      camera.updateMatrixWorld();
       const a = flight.state.atmosphere;
-      serpent.update(t, ctx.reduced);
-      camp.setFire(a.fire, t);
-      camp.update(t, ctx.reduced);
-      sky.update(camera, a, t);
 
       // Light direction: the real sun while it is up, a low "sky glow" direction once it has set.
       const lit = Math.max(a.sunElevation, 5) * MathUtils.DEG2RAD;
@@ -123,6 +142,20 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
       (scene.fog as FogExp2).color.copy(a.fogColor);
       (scene.fog as FogExp2).density = a.fogDensity;
       ctx.renderer.toneMappingExposure = a.exposure;
+      syncSceneUniforms(camera.matrixWorldInverse, lightDirection, a.sunColor, a.sunIntensity, a.hemiSky, t);
+
+      input.update(dt, ctx.reduced);
+      frame.time = t;
+      frame.dt = dt;
+      frame.reduced = ctx.reduced;
+      serpent.update(frame);
+      logo.update(frame);
+      posts.update(frame);
+      lion.update(frame);
+      camp.setFire(a.fire, t);
+      camp.update(frame);
+      sky.update(camera, a, t);
+
       if (shadowsOn) {
         sun.castShadow = a.sunIntensity > 0.8;
         placeSun();
@@ -134,6 +167,9 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
     resize(width, height, pixelRatio) {
       flight.resize(width, height);
       sky.setPixelRatio(pixelRatio);
+      input.measure();
+      logo.layout(camera, pixelRatio);
+      posts.layout(camera, pixelRatio);
     },
     bloom: () => flight.state.atmosphere.bloom,
     flight, // exposed for debugging through `window.__pl3d.world.handle().flight.holds`
@@ -146,6 +182,9 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
     },
     dispose() {
       flight.dispose();
+      input.dispose();
+      serpent.dispose();
+      environment?.dispose();
     },
   };
   return handle;

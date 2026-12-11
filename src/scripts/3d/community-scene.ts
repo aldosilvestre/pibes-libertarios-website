@@ -5,13 +5,17 @@
  *    per particle): additive for fire, normal blending for smoke
  *  - a flickering point light (physical candela, inverse-square) lights logs, stones, flag and ground; its
  *    strength follows the atmosphere's `fire` value so it is off during the rest of the flight
- *  - tepee of charred logs, ring of stones and three sitting logs; one draw call per kind (stones are instanced)
+ *  - tepee of logs burnt black towards the fire with glowing cracks in the char, three sitting logs with bark and
+ *    sawn end grain, a ring of split boulders and a bed of embers; one instanced draw call per kind
+ *  - bark and stone surfaces are procedural maps (`./moments/textures`), a warm pool of light lies on the ground
  *  - the flag reuses the wave patch of the old hero cloth: vertex displacement inside a MeshLambertMaterial,
  *    texture rasterized from `public/sprites/gadsden.svg` plus the lettering
- *  - tier 'low' (phones): a third of the particles, no smoke, smaller flag texture
+ *  - tier 'low' (phones): a third of the particles, no smoke, smaller flag texture and maps, fewer segments
  */
 import {
   AdditiveBlending,
+  BufferAttribute,
+  type BufferGeometry,
   CanvasTexture,
   Color,
   CylinderGeometry,
@@ -30,11 +34,14 @@ import {
   ShaderMaterial,
   SphereGeometry,
   SRGBColorSpace,
+  type Texture,
   Vector3,
 } from 'three';
 import { CAMP, heightAt } from './field';
 import { gadsdenMarkup, loadSvgImage } from './gadsden';
-import { createRandom } from './noise';
+import { barkMaps, stoneMaps } from './moments/textures';
+import { meshHeightAt } from './terrain';
+import { createNoise, createRandom } from './noise';
 import type { Tier } from './runtime';
 import type { StopObject } from './hero-scene';
 
@@ -300,41 +307,70 @@ export async function createCampStop(tier: Tier, maxAnisotropy: number): Promise
   light.position.y = 1.2;
   group.add(light);
 
-  // --- logs, stones, sitting logs ---------------------------------------------------------------------------
-  const charcoal = new MeshStandardMaterial({ color: 0x241913, roughness: 0.95, emissive: 0xff4a0c, emissiveIntensity: 0.22 });
-  const log = new CylinderGeometry(0.15, 0.19, 2.1, 9);
-  // Tepee: every log leans its top towards the centre (rotation about the tangent axis).
+  // --- logs, stones, sitting logs, embers --------------------------------------------------------------------
+  const aniso = Math.min(high ? 8 : 2, maxAnisotropy);
+  const bark = barkMaps(high ? 256 : 128, aniso);
+  const emberUniforms = { uFire: { value: 0 }, uEmberTime: { value: 0 } };
+  const dummy = new Object3D();
+  // Tepee: every log leans its top towards the centre (rotation about the tangent axis); burnt towards the fire.
+  const tepee = new InstancedMesh(logGeometry(0.15, 0.19, 2.1, high ? 14 : 9, high ? 8 : 4, 61), logMaterial(bark, 1, 2.1, emberUniforms), 6);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.3;
-    const mesh = new Mesh(log, charcoal);
-    mesh.position.set(Math.cos(a) * 0.6, 0.92, Math.sin(a) * 0.6);
-    mesh.quaternion.setFromAxisAngle(new Vector3(-Math.sin(a), 0, Math.cos(a)), 0.5);
-    mesh.castShadow = high;
-    group.add(mesh);
+    dummy.position.set(Math.cos(a) * 0.6, 0.92, Math.sin(a) * 0.6);
+    dummy.quaternion.setFromAxisAngle(new Vector3(-Math.sin(a), 0, Math.cos(a)), 0.5 + (random() - 0.5) * 0.08);
+    dummy.scale.setScalar(0.9 + random() * 0.2);
+    dummy.updateMatrix();
+    tepee.setMatrixAt(i, dummy.matrix);
   }
-  const wood = new MeshLambertMaterial({ color: 0x6b4a33 });
-  const bench = new CylinderGeometry(0.3, 0.32, 2.9, 10);
-  for (const [angle, radius, tilt] of [[1.7, 4.3, 0.15], [3.1, 4.8, -0.2], [4.55, 4.1, 0.3]] as const) {
-    const mesh = new Mesh(bench, wood);
-    mesh.position.set(Math.cos(angle) * radius, 0.28, Math.sin(angle) * radius);
-    mesh.rotation.set(0, -angle + Math.PI / 2 + tilt, Math.PI / 2);
-    mesh.castShadow = high;
-    mesh.receiveShadow = high;
-    group.add(mesh);
-  }
-  const stones = new InstancedMesh(new IcosahedronGeometry(0.38, 1), new MeshLambertMaterial({ color: 0x8a766a }), 16);
-  const dummy = new Object3D();
+  tepee.castShadow = high;
+  group.add(tepee);
+  const benches = new InstancedMesh(logGeometry(0.3, 0.32, 2.9, high ? 18 : 10, high ? 8 : 3, 67), logMaterial(bark, 0, 2.9, emberUniforms), 3);
+  [[1.7, 4.3, 0.15], [3.1, 4.8, -0.2], [4.55, 4.1, 0.3]].forEach(([angle, radius, tilt], i) => {
+    dummy.position.set(Math.cos(angle) * radius, 0.28, Math.sin(angle) * radius);
+    dummy.rotation.set(0, -angle + Math.PI / 2 + tilt, Math.PI / 2);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    benches.setMatrixAt(i, dummy.matrix);
+  });
+  benches.castShadow = high;
+  benches.receiveShadow = high;
+  group.add(benches);
+
+  // Ring of fire stones: irregular, split boulders with a grained, pitted surface.
+  const stone = stoneMaps(high ? 128 : 64, aniso);
+  const stones = new InstancedMesh(boulderGeometry(high ? 2 : 1, 71), new MeshStandardMaterial({ map: stone.map, normalMap: stone.normal, roughness: 0.88 }), 16);
+  const tone = new Color();
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2 + random() * 0.15;
-    dummy.position.set(Math.cos(a) * 1.35, 0.14, Math.sin(a) * 1.35);
-    dummy.scale.set(0.8 + random() * 0.6, 0.55 + random() * 0.3, 0.8 + random() * 0.6);
-    dummy.rotation.set(random() * 3, random() * 3, random() * 3);
+    dummy.position.set(Math.cos(a) * 1.35, 0.1, Math.sin(a) * 1.35);
+    dummy.scale.set(0.8 + random() * 0.6, 0.6 + random() * 0.3, 0.8 + random() * 0.6);
+    dummy.rotation.set((random() - 0.5) * 0.5, random() * 6.28, (random() - 0.5) * 0.5);
     dummy.updateMatrix();
     stones.setMatrixAt(i, dummy.matrix);
-    stones.setColorAt(i, new Color().setHSL(0.06 + random() * 0.04, 0.2, 0.3 + random() * 0.18));
+    // sooty on some, sun-bleached on others
+    stones.setColorAt(i, tone.setHSL(0.06 + random() * 0.04, 0.16 + random() * 0.08, 0.26 + random() * 0.2));
   }
   stones.castShadow = high;
+  stones.receiveShadow = high;
   group.add(stones);
+
+  // Bed of embers under the logs: glowing lumps of charcoal.
+  const emberCount = high ? 26 : 12;
+  const embers = new InstancedMesh(new IcosahedronGeometry(0.11, 0), new MeshStandardMaterial({ color: 0x120a07, roughness: 0.9, emissive: 0xff4a10, emissiveIntensity: 0 }), emberCount);
+  for (let i = 0; i < emberCount; i++) {
+    const a = random() * Math.PI * 2;
+    const r = Math.sqrt(random()) * 0.62;
+    dummy.position.set(Math.cos(a) * r, 0.06 + random() * 0.08, Math.sin(a) * r);
+    dummy.rotation.set(random() * 3, random() * 3, random() * 3);
+    dummy.scale.set(0.7 + random() * 0.9, 0.5 + random() * 0.4, 0.7 + random() * 0.9);
+    dummy.updateMatrix();
+    embers.setMatrixAt(i, dummy.matrix);
+  }
+  group.add(embers);
+
+  // Warm pool of light on the ground round the fire (additive, follows the terrain).
+  const glow = groundGlow(base, tier);
+  particles.add(glow);
 
   // --- the flag ---------------------------------------------------------------------------------------------
   const flagTexture = await createFlagTexture(tier, maxAnisotropy);
@@ -351,6 +387,9 @@ export async function createCampStop(tier: Tier, maxAnisotropy: number): Promise
     light.intensity = amount * 150 * flicker;
     (halo.material as ShaderMaterial).uniforms.uStrength.value = amount * (0.85 + 0.15 * flicker);
     for (const material of flameUniforms) material.uniforms.uStrength.value = amount;
+    (glow.material as ShaderMaterial).uniforms.uStrength.value = amount * flicker;
+    (embers.material as MeshStandardMaterial).emissiveIntensity = amount * (1.2 + 0.6 * flicker);
+    emberUniforms.uFire.value = amount * flicker;
     particles.visible = amount > 0.01; // the light stays in the scene (intensity 0): toggling lights would recompile every material
   };
 
@@ -358,11 +397,181 @@ export async function createCampStop(tier: Tier, maxAnisotropy: number): Promise
     group,
     light,
     setFire,
-    update(time, reduced) {
+    update({ time, reduced }) {
       if (fire <= 0.01) return;
       for (const material of flameUniforms) material.uniforms.uTime.value = time;
+      emberUniforms.uEmberTime.value = time;
       flag.uniforms.uTime.value = time;
       flag.uniforms.uAmp.value = reduced ? 0.55 : 1; // calmer static pose
     },
   };
+}
+
+/* ── Camp props ─────────────────────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * A log: a cylinder roughened with noise (knots, uneven girth); `aCap` marks the sawn ends. The noise is a function of
+ * angle and height, so the cap rims follow the bark exactly. One geometry per kind, drawn instanced.
+ */
+function logGeometry(radiusTop: number, radiusBottom: number, length: number, radial: number, rows: number, seed: number): BufferGeometry {
+  const geometry = new CylinderGeometry(radiusTop, radiusBottom, length, radial, rows);
+  const position = geometry.attributes.position;
+  const cap = new Float32Array(position.count);
+  for (const group of geometry.groups) {
+    if (group.materialIndex === 0) continue;
+    for (let i = group.start; i < group.start + group.count; i++) cap[geometry.index!.getX(i)] = 1;
+  }
+  const noise = createNoise(seed);
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r < 1e-5) continue;
+    const c = x / r;
+    const s = z / r;
+    const k = 1 + 0.07 * noise(c * 1.4 + y * 0.9, s * 1.4 + y * 0.9) + 0.035 * noise(c * 3 + y * 3.1, s * 3 - y * 2.7);
+    position.setX(i, x * k);
+    position.setZ(i, z * k);
+  }
+  geometry.computeVertexNormals();
+  geometry.setAttribute('aCap', new BufferAttribute(cap, 1));
+  geometry.clearGroups();
+  return geometry;
+}
+
+/**
+ * Bark with sawn end grain (growth rings) on the caps. `char` = 1: burnt black towards the top end, the cracks in the
+ * char glowing with the fire (`uFire`) and flickering.
+ */
+function logMaterial(bark: { map: Texture; normal: Texture }, char: number, length: number, embers: { uFire: { value: number }; uEmberTime: { value: number } }): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ map: bark.map, normalMap: bark.normal, roughness: 0.93, emissive: char ? 0xff5212 : 0x000000 });
+  const uniforms = { uChar: { value: char }, uLength: { value: length } };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms, embers);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aCap;\nvarying float vCap;\nvarying vec3 vLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCap = aCap;\nvLocal = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying float vCap;
+        varying vec3 vLocal;
+        uniform float uChar;
+        uniform float uLength;
+        uniform float uFire;
+        uniform float uEmberTime;
+        float logHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float logNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(logHash(i), logHash(i + vec2(1, 0)), f.x), mix(logHash(i + vec2(0, 1)), logHash(i + vec2(1, 1)), f.x), f.y);
+        }
+        float gChar;`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        if (vCap > 0.5) {
+          // sawn end: growth rings, darker heartwood, a ring of bark at the edge
+          float r = length(vMapUv - 0.5) * 2.0;
+          float wobble = logNoise(vMapUv * 9.0) * 0.08;
+          float rings = 0.5 + 0.5 * sin((r + wobble) * 46.0);
+          vec3 wood = mix(vec3(0.34, 0.2, 0.11), vec3(0.58, 0.4, 0.24), rings * 0.7 + 0.3 * r);
+          wood = mix(wood, vec3(0.1, 0.07, 0.05), smoothstep(0.84, 0.96, r));
+          diffuseColor.rgb = pow(wood, vec3(2.2));
+        }
+        float along = vLocal.y / uLength + 0.5;
+        gChar = uChar * smoothstep(0.05, 0.6, along + (logNoise(vLocal.xz * 6.0 + vLocal.y * 2.0) - 0.5) * 0.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.016, 0.014, 0.013), gChar);`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          float crack = smoothstep(0.4, 0.12, texture2D(normalMap, vNormalMapUv).a);
+          float flick = 0.6 + 0.4 * sin(uEmberTime * 6.0 + vLocal.y * 9.0 + vLocal.x * 13.0);
+          totalEmissiveRadiance *= (crack * flick * 1.3 + gChar * 0.12) * gChar * uFire;
+        }`,
+      );
+  };
+  material.customProgramCacheKey = () => 'camp-log';
+  return material;
+}
+
+/** Irregular boulder: a displaced icosphere, flattened underneath, with smooth normals and its sphere UVs. */
+function boulderGeometry(detail: number, seed: number): BufferGeometry {
+  const geometry = new IcosahedronGeometry(0.38, detail);
+  const position = geometry.attributes.position;
+  const noise = createNoise(seed);
+  const p = new Vector3();
+  for (let i = 0; i < position.count; i++) {
+    p.fromBufferAttribute(position, i);
+    const d = p.clone().normalize();
+    const k = 1 + 0.18 * noise(d.x * 1.6 + d.z, d.y * 1.6 - d.z) + 0.07 * noise(d.x * 4.3, d.y * 4.3 + d.z * 2) + 0.12 * Math.max(0, Math.abs(d.x) - 0.75);
+    p.multiplyScalar(k);
+    if (p.y < -0.08) p.y = -0.08 + (p.y + 0.08) * 0.35; // sits flat on the ground
+    position.setXYZ(i, p.x, p.y, p.z);
+  }
+  geometry.computeVertexNormals();
+  // the polyhedron's faces do not share vertices: average the normals of coincident vertices for a smooth stone
+  const sums = new Map<string, Vector3>();
+  const normal = geometry.attributes.normal;
+  const key = (i: number) => `${position.getX(i).toFixed(4)},${position.getY(i).toFixed(4)},${position.getZ(i).toFixed(4)}`;
+  for (let i = 0; i < position.count; i++) {
+    const k = key(i);
+    const sum = sums.get(k) ?? new Vector3();
+    sums.set(k, sum.add(p.fromBufferAttribute(normal, i)));
+  }
+  for (let i = 0; i < position.count; i++) {
+    const n = sums.get(key(i))!.clone().normalize();
+    normal.setXYZ(i, n.x, n.y, n.z);
+  }
+  return geometry;
+}
+
+/** Additive disc of warm light laid on the ground round the fire, following the terrain. */
+function groundGlow(base: number, tier: Tier): Mesh {
+  const radius = 6.5;
+  const segments = tier === 'high' ? 24 : 14;
+  const geometry = new PlaneGeometry(radius * 2, radius * 2, segments, segments).rotateX(-Math.PI / 2);
+  const position = geometry.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const z = position.getZ(i);
+    // on the drawn (triangulated) ground, a hair above it
+    position.setY(i, meshHeightAt(CAMP.x + x, CAMP.z + z, tier) - base + 0.08);
+  }
+  const mesh = new Mesh(
+    geometry,
+    new ShaderMaterial({
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv;
+        uniform float uStrength;
+        void main() {
+          float d = length(vUv - 0.5) * 2.0;
+          float a = pow(max(0.0, 1.0 - d), 2.2) * 0.42 * uStrength;
+          gl_FragColor = vec4(vec3(1.0, 0.42, 0.12), a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      uniforms: { uStrength: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      fog: false,
+    }),
+  );
+  mesh.renderOrder = 1;
+  return mesh;
 }

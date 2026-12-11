@@ -183,9 +183,14 @@ export function createSky(tier: Tier): SkyRig {
   sky.scale.setScalar(900);
   const skyUniforms = sky.material.uniforms;
   skyUniforms.mieDirectionalG.value = 0.7;
-  // Keep the physical sky's HDR radiance near the sun below what bloom can turn into a white-out.
+  // Keep the physical sky's HDR radiance near the sun below what bloom can turn into a white-out; the ceiling follows
+  // the atmosphere (`glare`), lower where the camera looks into the sun.
+  const glare = { value: 2.4 };
   sky.material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(2.4));\n#include <tonemapping_fragment>');
+    shader.uniforms.uGlare = glare;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform float uGlare;\nvoid main() {')
+      .replace('#include <tonemapping_fragment>', 'gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(uGlare));\n#include <tonemapping_fragment>');
   };
   group.add(sky);
 
@@ -284,6 +289,7 @@ export function createSky(tier: Tier): SkyRig {
       skyUniforms.turbidity.value = atmosphere.turbidity;
       skyUniforms.rayleigh.value = atmosphere.rayleigh;
       skyUniforms.mieCoefficient.value = atmosphere.mie;
+      glare.value = atmosphere.glare;
       (twilight.material as ShaderMaterial).uniforms.uMix.value = atmosphere.dusk;
       sunMaterial.uniforms.uColor.value.copy(atmosphere.sunColor).lerp(WHITE, 0.35);
       sunMaterial.uniforms.uIntensity.value = 9 * smoothstep(-1.2, 1.2, atmosphere.sunElevation);
