@@ -145,7 +145,57 @@
   .hero .tag { font-size: 12px; }
 }
 
-/* Load intro curtain (BaseLayout + src/scripts/motion/intro.ts): ink screen with the PL logo over a yellow bar.
+/* Loading state of the picture area while the 3D world loads (Hero.astro; shown and wiped away by world.css under
+   `.world-on`): the PL logo over the world's real progress, the same as the load curtain's. Decorative (aria-hidden). */
+.hero-load {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  pointer-events: none;
+}
+.hero-load img { width: min(40%, 180px); height: auto; }
+.hero-load-bar,
+.intro-bar {
+  display: block;
+  width: min(40vw, 200px);
+  height: 4px;
+  overflow: hidden;
+  background: var(--line-dark);
+  transform-origin: 0 50%;
+}
+.hero-load-bar { width: min(50%, 180px); }
+.hero-load-fill,
+.intro-fill {
+  display: block;
+  height: 100%;
+  background: var(--yellow);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+/* "Cargando… 42%": light on ink ≥ 13:1, the count in yellow ≥ 15:1 */
+.hero-load-status,
+.intro-status {
+  display: flex;
+  gap: .7em;
+  margin: 0;
+  font-family: var(--brand);
+  font-size: 12px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--on-dark);
+}
+.hero-load-pct,
+.intro-pct { min-width: 4ch; color: var(--yellow); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .hero-load { gap: 14px; }
+  .hero-load-status { font-size: 11px; }
+}
+
+/* Load intro curtain (BaseLayout + src/scripts/motion/intro.ts): ink screen with the PL logo over a yellow bar, which
+   is the 3D world's real progress while it loads (with the "Cargando…" line under it).
    Hidden in the HTML; only the inline script shows it, and never without JS or with reduced motion. */
 .intro-curtain {
   position: fixed;
@@ -159,13 +209,8 @@
 }
 .intro-curtain[hidden] { display: none; }
 .intro-curtain img { width: min(52vw, 260px); height: auto; }
-.intro-bar {
-  display: block;
-  width: min(40vw, 200px);
-  height: 4px;
-  background: var(--yellow);
-  transform-origin: 0 50%;
-}
+.intro-status { margin-top: -8px; }
+.intro-status[hidden] { display: none; }
 @media (scripting: none), (prefers-reduced-motion: reduce) {
   .intro-curtain { display: none; }
 }

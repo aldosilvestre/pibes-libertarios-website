@@ -16,6 +16,12 @@
  *    onto the serpent, straight down and in (no wide orbit: the painted city must stay face on, see `./city`)
  *  - the flight leaves the plaza by climbing out over the painted city (its layers slide out under the frame) and only
  *    then banks round towards the cerros (the rest slide out at the side): places change by travel, never by a fade
+ *  - phones and tablets (narrow layout, odd/tasks/mobile-polish.md S2): the copy panels fill the screen's width, so a
+ *    subject can only show above or below them. A stop may name the stretch of the page its subject belongs to (its
+ *    `window`: the hero's picture, the space under the manifesto, the lion's window above its copy, the open sky above
+ *    the camp's channels): the hold is then centred on that stretch and the subject framed in its middle. With motion
+ *    the picture also scrolls along with the page while the camera holds (`follow`: a lens shift, the camera itself
+ *    stays put) and drifts back during the next flight, so the copy after a subject never slides over it
  *  - nothing is allocated per frame: vectors, the framing tuple and the media query are created once
  */
 import { CatmullRomCurve3, MathUtils, type PerspectiveCamera, Vector3 } from 'three';
@@ -50,7 +56,28 @@ interface Stop {
   frame: { wide: Frame; narrow: Frame };
   /** How far (world units) the camera slides with the pointer: parallax between the plaza's layers. Default 0.5. */
   parallax?: number;
+  /**
+   * Narrow layout only (see the header): the subject's stretch of the page and whether the picture follows the scroll.
+   * With a `window`, `frame.narrow` keeps its x and zoom and its y becomes an offset from the window's middle.
+   */
+  narrow?: {
+    /** Viewport box of the stretch of the page the subject sits in (read on every layout refresh). */
+    window?: (section: Element) => { top: number; bottom: number } | null;
+    follow?: boolean;
+  };
 }
+
+/** From the bottom of the section's `selector` (its hard shadow included) to the section's bottom. */
+const after = (selector: string) => (section: Element) => {
+  const el = section.querySelector(selector);
+  return el ? { top: el.getBoundingClientRect().bottom + 10, bottom: section.getBoundingClientRect().bottom } : null;
+};
+
+/** From the section's top to the top of its `selector`. */
+const before = (selector: string) => (section: Element) => {
+  const el = section.querySelector(selector);
+  return el ? { top: section.getBoundingClientRect().top, bottom: el.getBoundingClientRect().top } : null;
+};
 
 const center = (top: number, height: number, vh: number): [number, number] => {
   const c = top + height / 2 - vh / 2;
@@ -64,15 +91,33 @@ const pinned =
     height > 1.6 * vh ? [top + from * (height - vh), top + to * (height - vh)] : center(top, height, vh);
 
 export const STOPS: Stop[] = [
-  { selector: '.hero', label: 'hero', hold: (_t, _h, vh) => [0, 0.25 * vh], frame: { wide: [0.24, -0.1, 0.95], narrow: [0, 0.16, 1] }, parallax: 2.4 },
-  { selector: '.manifesto', label: 'manifesto', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
+  // hero: the serpent in the picture above the card (narrow), which it leaves with when the page scrolls
+  { selector: '.hero', label: 'hero', hold: (_t, _h, vh) => [0, 0.25 * vh], frame: { wide: [0.24, -0.1, 0.95], narrow: [0, 0.16, 1] }, parallax: 2.4, narrow: { follow: true } },
+  // manifesto: the PL emblem beside the copy (desktop), or in the space the section leaves under it (narrow)
+  { selector: '.manifesto', label: 'manifesto', hold: center, frame: { wide: [0, 0], narrow: [0, 0] }, narrow: { window: after('.m-panel'), follow: true } },
   { selector: '.team', label: 'team', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
   { selector: '.posts', label: 'posts', hold: pinned(0.25, 0.55), frame: { wide: [0, 0], narrow: [0, 0] } },
-  // lion: the whole carved panel left of the copy (desktop), or between the header and the copy and clear of the place
-  // tab (phones, S16)
-  { selector: '.lion-sec', label: 'lion', hold: pinned(0.08, 0.5), frame: { wide: [-0.225, -0.04, 1], narrow: [0.01, 0.1741, 0.92] } },
-  { selector: '.community', label: 'community', hold: (t, _h, vh) => [t - 0.5 * vh, Infinity], frame: { wide: [0, 0.1, 0.95], narrow: [0, 0.2] } },
+  // lion: the whole carved panel left of the copy (desktop), or in the lion's window above the copy (narrow, S16)
+  {
+    selector: '.lion-sec',
+    label: 'lion',
+    hold: pinned(0.08, 0.5),
+    frame: { wide: [-0.225, -0.04, 1], narrow: [0.01, 0, 0.92] },
+    narrow: { window: (section) => section.querySelector('.lion-art')?.getBoundingClientRect() ?? null, follow: true },
+  },
+  // camp: the fire in the open sky above the channels' panels
+  {
+    selector: '.community',
+    label: 'community',
+    hold: (t, _h, vh) => [t - 0.5 * vh, Infinity],
+    // narrow: the camera looks above the fire (at the flag and the afterglow), so the window's middle goes a little up
+    frame: { wide: [0, 0.1, 0.95], narrow: [0, 0.1] },
+    narrow: { window: before('.c-head'), follow: true },
+  },
 ];
+
+/** Narrow layout: the picture follows the page for at most this many viewport heights per hold (the camp's never ends). */
+const FOLLOW_MAX = 1;
 
 /** Authored in ground-relative terms where possible, so the flight follows the terrain it crosses. */
 export const ROUTE: Control[] = [
@@ -138,6 +183,8 @@ export interface Flight {
   cursor: { readonly s: number };
   /** Intro descent: 1 = high above the serpent, 0 = on the hero stop (tweened by `../motion/intro`). */
   intro: { lift: number };
+  /** Narrow layout: how far the picture follows the page now, as a share of the canvas height (see `follow`). */
+  lens: { readonly shift: number };
   /** Scroll position (px) of every stop label on the timeline (debugging). */
   labels(): Record<string, number>;
   /** Applies the pose for the current scroll. Returns false when nothing changed (static mode only). */
@@ -172,6 +219,15 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
   const holds: Array<[number, number]> = STOPS.map(() => [0, 0]);
   const cursor = { s: 0 };
   const intro = { lift: 0 };
+  /** Read live (the stage's on-demand rung asks before it draws): the lens shift for the current scroll position. */
+  const lens = {
+    get shift(): number {
+      return !wideQuery.matches && !options.reduced() ? lensShift(scrollY) / height : 0;
+    },
+  };
+  const sections = STOPS.map((stop) => document.querySelector(stop.selector));
+  /** Narrow layout: where the middle of each stop's window is on screen (px) when its hold starts; NaN without one. */
+  const windowAt = STOPS.map(() => NaN);
   let startDescent = prepareDescent(intro);
   let width = 1;
   let height = 1;
@@ -206,15 +262,26 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
     if (!tl) return;
     const vh = innerHeight;
     const max = Math.max(1, ScrollTrigger.maxScroll(window));
+    const narrow = !wideQuery.matches;
     let previousEnd = -Infinity;
     STOPS.forEach((stop, i) => {
       const probe = probes[i];
       const room = previousEnd + MIN_FLIGHT * vh; // always leave room to fly
       let [a, b] = probe ? stop.hold(probe.start, probe.end - probe.start, vh) : [room, room];
+      // narrow: the hold (same length) is centred on the subject's window; an endless one starts with it centred
+      const section = sections[i];
+      const box = narrow && section && stop.narrow?.window ? stop.narrow.window(section) : null;
+      const middle = box ? (box.top + box.bottom) / 2 + scrollY : NaN;
+      if (box) {
+        const length = b - a;
+        a = middle - vh / 2 - (Number.isFinite(length) ? length / 2 : 0);
+        b = a + length;
+      }
       a = Math.max(a, room);
       b = Math.max(b, a);
       holds[i][0] = Math.min(a, max);
       holds[i][1] = Math.min(b, max);
+      windowAt[i] = middle - holds[i][0];
       previousEnd = b;
     });
     holds[0][0] = 0;
@@ -285,6 +352,37 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
   }
   ScrollTrigger.refresh(); // measures the probes → `rebuild()`
 
+  /**
+   * Vertical framing of stop `i`. Narrow stops with a window put the view's focus in its middle (at the hold's start),
+   * moved by the authored `frame.narrow` y (the subject's own offset from the focus).
+   */
+  function frameY(i: number, layout: 'wide' | 'narrow'): number {
+    const authored = STOPS[i].frame[layout][1];
+    if (layout === 'narrow' && Number.isFinite(windowAt[i])) return (innerHeight / 2 - windowAt[i]) / height + authored;
+    return authored;
+  }
+
+  /**
+   * Narrow layout with motion: how far (px) the picture has followed the page at scroll position `y`. During a hold of
+   * a `follow` stop it moves with the page (up to `FOLLOW_MAX` viewport heights), during the next flight it drifts back
+   * evenly, so it is back on the authored framing when the camera reaches the next stop. Continuous in `y`.
+   */
+  function lensShift(y: number): number {
+    for (let i = 0; i <= lastStop; i++) {
+      const [a, b] = holds[i];
+      if (y < a) return 0;
+      if (!STOPS[i].narrow?.follow) {
+        if (y <= b) return 0;
+        continue;
+      }
+      const reach = Math.min(b - a, FOLLOW_MAX * innerHeight);
+      if (y <= b) return Math.min(y - a, reach);
+      const next = holds[i + 1];
+      if (next && y < next[0]) return reach * (1 - (y - b) / Math.max(1, next[0] - b));
+    }
+    return 0;
+  }
+
   function applyFraming(): void {
     const [fx, fy, zoom] = framing;
     camera.zoom = zoom;
@@ -299,6 +397,7 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
     holds,
     cursor,
     intro,
+    lens,
     labels: () => ({ ...(timeline?.labels ?? {}) }),
     update(time, dt) {
       const reduced = options.reduced();
@@ -376,7 +475,7 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
       const a = STOPS[from].frame[layout];
       const b = STOPS[to].frame[layout];
       framing[0] = MathUtils.lerp(a[0], b[0], eased);
-      framing[1] = MathUtils.lerp(a[1], b[1], eased);
+      framing[1] = MathUtils.lerp(frameY(from, layout), frameY(to, layout), eased) + lens.shift;
       framing[2] = MathUtils.lerp(a[2] ?? 1, b[2] ?? 1, eased);
       applyFraming();
       camera.updateMatrixWorld();

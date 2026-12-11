@@ -58,6 +58,31 @@ html.has-3d {
   transition: clip-path 1.3s cubic-bezier(.65, 0, .35, 1), visibility 0s linear 1.3s;
 }
 
+/* While the 3D world loads (odd/tasks/mobile-polish.md S1), `.world-on` (src/scripts/3d/loading.ts): the painted plaza
+   is not shown, since the 3D one would replace it moments later. The picture area is ink with the PL logo and the
+   world's real progress (`.hero-load`, Hero.astro) until the canvas is drawn; then both go with the plaza's wipe above
+   (no fade, S14). The load curtain usually covers all this (the wipe then happens out of sight: `.world-cut`). Without
+   WebGL or JS, or once the world fails, there is no `.world-on`: the painted plaza as before. */
+.world-on .plaza-stage { visibility: hidden; }
+.world-on .hero-plaza { background: radial-gradient(circle at 77% 50%, #29281f, var(--ink) 60%); }
+.world-on .hero-load {
+  display: grid;
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 1.3s cubic-bezier(.65, 0, .35, 1), visibility 0s linear 0s;
+}
+.world-on.has-3d .hero-load {
+  clip-path: inset(0 0 100% 0);
+  visibility: hidden;
+  transition: clip-path 1.3s cubic-bezier(.65, 0, .35, 1), visibility 0s linear 1.3s;
+}
+.world-cut .hero-plaza,
+.world-cut .hero-load { transition: none !important; }
+@media (max-width: 900px) {
+  .world-on .hero-plaza { background: radial-gradient(circle at 50% 22%, #29281f, var(--ink) 55%); }
+  /* the picture window is the top of the hero: its wipe starts when the plaza's reaches it, so they move as one */
+  .world-on.has-3d .hero-load { transition: clip-path .7s cubic-bezier(.33, 0, .35, 1) .6s, visibility 0s linear 1.3s; }
+}
+
 /* ── Manifesto / team / posts: the heading block is the panel, the cards float on the landscape ──────────── */
 .has-3d .manifesto { max-width: none; padding: 120px 40px; }
 .has-3d .m-panel { max-width: 960px; margin: 0 auto 0 clamp(0px, 6vw, 96px); padding: 56px 60px; }
@@ -101,7 +126,8 @@ html.has-3d {
 
 /* ── Phones and tablets: the landscape shows above the copy panel instead of beside it (hero: hero.css) ─── */
 @media (max-width: 900px) {
-  .has-3d .manifesto { padding: 72px 16px; }
+  /* the space under the copy is the PL emblem's window: the flight frames the emblem in it (flight.ts `narrow`) */
+  .has-3d .manifesto { padding: 72px 16px 38svh; }
   .has-3d .m-panel { margin: 0; padding: 32px 22px; max-width: none; }
   .has-3d .team-head { padding: 28px 22px; }
   .has-3d .posts-head { margin: 0 20px; padding: 18px 20px; }

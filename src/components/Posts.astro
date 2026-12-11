@@ -40,9 +40,8 @@ const total = String(posts.length).padStart(2, '0');
   const track = section?.querySelector<HTMLElement>('.track');
   const dots = section ? [...section.querySelectorAll('.dots i')] : [];
   const cards = section ? [...section.querySelectorAll<HTMLElement>('.post')] : [];
-  /** Same breakpoint as the compact layout, where the panel sticks below the 78px header. */
+  /** Same breakpoint as the compact layout (shorter end padding of the track). */
   const compact = matchMedia('(max-width: 900px)');
-  const HEADER = 78;
 
   const setDot = (progress: number) => {
     const current = Math.min(dots.length - 1, Math.floor(progress * dots.length));
@@ -58,7 +57,6 @@ const total = String(posts.length).padStart(2, '0');
       intro.add(itemsIn(cards, { x: 80, y: 0, duration: 0.8, stagger: 0.1 }), 0.2);
       playOnEnter(intro, section, 'top 70%');
 
-      const offset = () => (compact.matches ? HEADER : 0);
       const distance = () => {
         const last = track.lastElementChild as HTMLElement;
         const endPadding = compact.matches ? (innerWidth <= 560 ? 30 : 42) : 74;
@@ -72,10 +70,10 @@ const total = String(posts.length).padStart(2, '0');
           ease: 'none',
           scrollTrigger: {
             trigger: section,
-            // progress 0 → 1 while the panel is stuck: from the section top reaching the sticky offset until its bottom
-            // reaches the panel's bottom edge
-            start: () => `top ${offset()}px`,
-            end: () => `bottom ${offset() + pin.offsetHeight}px`,
+            // progress 0 → 1 while the panel is stuck (at the top of the screen, every layout): from the section top
+            // reaching the top until its bottom reaches the panel's bottom edge
+            start: 'top top',
+            end: () => `bottom ${pin.offsetHeight}px`,
             scrub: 0.4,
             invalidateOnRefresh: true,
             onUpdate: (self) => setDot(self.progress),

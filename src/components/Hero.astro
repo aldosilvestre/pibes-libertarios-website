@@ -1,10 +1,14 @@
 ---
 // Hero: the headline on a paper card over the Plaza 9 de Julio of Salta Capital (odd/tasks/threejs-gsap.md S11).
 // The plaza is five painted layers (sky and cerro San Bernardo, Catedral, colonial facades, Cabildo, the square with
-// the Arenales monument) stacked in CSS, so the page opens on it without WebGL or JS and before the 3D world mounts.
+// the Arenales monument) stacked in CSS, so the page opens on it without WebGL or JS (and falls back to it if 3D fails).
 // With motion allowed the layers drift apart a little with the pointer and the scroll; with reduced motion they stay.
 // With WebGL the same images become planes in the 3D scene (src/scripts/3d/city.ts reads `data-tex` / `data-tex-low`)
-// and this composition is wiped away once the 3D plaza is drawn (`.has-3d`, src/styles/world.css).
+// and the painted composition is not shown at all (odd/tasks/mobile-polish.md S1): while the 3D world loads
+// (`.world-on`) the picture area shows a loading state instead (ink, the PL logo and the world's real progress, the
+// same as the load curtain's), which is wiped away once the 3D plaza is drawn (`.has-3d`, src/styles/world.css). It is
+// only seen when the curtain is not up (reduced motion, a skipped or capped curtain). The painted plaza comes back if
+// the world fails or WebGL is lost.
 // The load intro (curtain in BaseLayout, src/scripts/motion/intro.ts) staggers the copy in; it is never hidden by CSS.
 import { getImage } from 'astro:assets';
 import plLogo from '../assets/brand/pl-logo.png';
@@ -97,6 +101,11 @@ const layers = await Promise.all(
     </div>
   </div>
   <div class="hero-art">
+    <div class="hero-load" aria-hidden="true">
+      <img src={plLogo.src} width={plLogo.width} height={plLogo.height} alt="" />
+      <span class="hero-load-bar"><span class="hero-load-fill"></span></span>
+      <span class="hero-load-status"><span>Cargando…</span> <span class="hero-load-pct">0%</span></span>
+    </div>
     <img
       class="logo-big"
       src={plLogo.src}
@@ -109,10 +118,29 @@ const layers = await Promise.all(
 </section>
 
 <script>
-  import { FINE_POINTER, gsap, MOTION_OK } from '../scripts/motion/gsap';
+  import { onWorldStatus, worldStatus, type WorldStatus } from '../scripts/3d/loading';
+  import { FINE_POINTER, gsap, MOTION_OK, motionOK } from '../scripts/motion/gsap';
   import { playIntro } from '../scripts/motion/intro';
 
   playIntro();
+
+  // Loading state of the picture area (shown by CSS while `.world-on` and not yet `.has-3d`): the bar and the count
+  // follow the 3D world's real progress. The bar eases towards each step with motion allowed and jumps without.
+  const load = document.querySelector<HTMLElement>('.hero-load');
+  const loadFill = load?.querySelector<HTMLElement>('.hero-load-fill');
+  const loadPercent = load?.querySelector<HTMLElement>('.hero-load-pct');
+  if (load && loadFill && loadPercent) {
+    const fillTo = gsap.quickTo(loadFill, 'scaleX', { duration: 0.6, ease: 'power2.out' });
+    const showLoad = ({ phase, progress }: WorldStatus) => {
+      if (motionOK()) fillTo(progress);
+      else gsap.set(loadFill, { scaleX: progress });
+      loadPercent.textContent = `${Math.round(progress * 100)}%`;
+      if (phase === 'ready' || phase === 'off') stopLoad();
+    };
+    gsap.set(loadFill, { scaleX: worldStatus().progress });
+    const stopLoad = onWorldStatus(showLoad);
+    showLoad(worldStatus());
+  }
 
   // Static plaza parallax (the page before / without the 3D plaza). Every offset is set here by GSAP, never by CSS,
   // and only while motion is allowed: reduced motion (or no JS) leaves the layers exactly where the CSS puts them.

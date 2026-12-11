@@ -2,8 +2,9 @@
 // Persistent 3D landscape behind the whole page ("Vuelo por los cerros de Salta").
 // This component renders nothing: with WebGL it lazily adds ONE fixed canvas (src/scripts/3d/stage.ts) and sets
 // `.has-3d` on <html>, which turns the section backgrounds into panels (src/styles/world.css).
-// It mounts after the load intro, the load event and idle time; the camera flight is scrubbed by GSAP ScrollTrigger.
-// Without WebGL or JS the page is exactly the static design.
+// It is built after the load event and idle time, while the load curtain shows its real progress (the curtain is its
+// loading screen: src/scripts/3d/loading.ts, src/scripts/motion/intro.ts); the camera flight is scrubbed by GSAP
+// ScrollTrigger. Without WebGL or JS the page is exactly the static design.
 ---
 
 <script>

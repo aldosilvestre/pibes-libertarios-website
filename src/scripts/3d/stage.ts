@@ -3,7 +3,8 @@
  * one WebGL context, one scene. Loaded lazily by `./runtime`; `./world` only builds the scene objects.
  *
  *  - the canvas is added first thing in <body> and the page gets `.has-3d` after the first frame
- *    (CSS turns the section backgrounds into panels so the landscape shows through; ScrollTrigger is refreshed then)
+ *    (CSS turns the section backgrounds into panels so the landscape shows through; ScrollTrigger is refreshed then);
+ *    the build reports its progress and the mount / the fallback to `./loading` (the load curtain shows it)
  *  - the context-loss fallback is registered before the scene is built, so a loss while it loads is handled too
  *  - the loop runs on the GSAP ticker, after GSAP has updated the scroll scrub of the same frame, and only while the
  *    tab is visible and the canvas is not fully covered by opaque sections
@@ -30,6 +31,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { gsap, ScrollTrigger } from '../motion/gsap';
+import { setWorldPhase, worldProgress } from './loading';
 import type { Tier } from './runtime';
 
 export interface StageContext {
@@ -54,6 +56,8 @@ export interface SceneHandle {
     holds: ReadonlyArray<readonly [number, number]>;
     cursor?: { readonly s: number };
     intro?: { readonly lift: number };
+    /** Narrow layout: lens shift of the picture following the page (moves the view like the camera does). */
+    lens?: { readonly shift: number };
     labels?(): Record<string, number>;
   };
   /** Bloom strength for the frame about to be drawn (high tier only). */
@@ -124,6 +128,9 @@ const ADAPT = {
 
 /** Fixed time used for the static (reduced motion) frame. */
 export const STATIC_TIME = 1.2;
+
+/** Share of the whole load done once the scene is built and once its shaders are compiled (see `./loading`). */
+const LOAD_STEPS = { built: 0.9, compiled: 0.98 } as const;
 
 interface Quality {
   step: number;
@@ -266,11 +273,15 @@ export class Stage {
     this.onScroll(false);
 
     // Build the shader programs now so the first frames of the flight do not hitch (async where the driver can compile in parallel).
+    worldProgress(LOAD_STEPS.built);
     if (ctx.renderer.extensions.has('KHR_parallel_shader_compile')) await ctx.renderer.compileAsync(this.handle.scene, this.handle.camera);
     else ctx.renderer.compile(this.handle.scene, this.handle.camera);
     if (this.disposed) return;
+    worldProgress(LOAD_STEPS.compiled);
     this.renderFrame(0, STATIC_TIME);
     document.documentElement.classList.add('has-3d');
+    // Mounted: before anything computes styles, so the load curtain can take the hero's wipe away while it covers it.
+    setWorldPhase('ready');
     ScrollTrigger.refresh(); // the panels change the layout: every ScrollTrigger (the flight's stops too) re-measures
     debugRegistry()[this.opts.name] = {
       renderer: ctx.renderer,
@@ -361,10 +372,10 @@ export class Stage {
     if (!resumed && (this.fps >= 0 || interval <= ADAPT.maxSample)) this.adapt(interval);
   }
 
-  /** True when the scroll flight or the intro descent moved the camera since the last on-demand frame. */
+  /** True when the scroll flight, the intro descent or the narrow lens shift moved the view since the last on-demand frame. */
   private viewMoved(): boolean {
     const flight = this.handle?.flight;
-    const view = (flight?.cursor?.s ?? 0) + 10 * (flight?.intro?.lift ?? 0);
+    const view = (flight?.cursor?.s ?? 0) + 10 * (flight?.intro?.lift ?? 0) + 100 * (flight?.lens?.shift ?? 0);
     if (view === this.drawnView) return false;
     this.drawnView = view;
     return true;
@@ -498,6 +509,7 @@ export class Stage {
     this.ctx.renderer.dispose();
     if (!contextLost) this.ctx.renderer.forceContextLoss();
     this.canvas.remove();
+    setWorldPhase('off'); // while `.has-3d` is still on: the painted plaza then wipes back in as it goes
     const had3d = document.documentElement.classList.contains('has-3d');
     document.documentElement.classList.remove('has-3d');
     delete debugRegistry()[this.opts.name];

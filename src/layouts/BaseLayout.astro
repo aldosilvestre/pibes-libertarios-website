@@ -33,23 +33,33 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
   </head>
   <body>
     <!--
-      Load intro curtain (src/scripts/motion/intro.ts). Hidden in the HTML: the inline script below shows it before the
-      first paint only when JS runs, motion is allowed and the page opens at its top, and takes it away again after
-      1.2 s unless the intro script took over. Without JS or with reduced motion the page shows at once.
+      Load intro curtain, also the loading screen of the 3D world (src/scripts/motion/intro.ts): the bar shows the
+      world's real progress and the status line counts it while WebGL builds the scene. Hidden in the HTML: the inline
+      script below shows it before the first paint only when JS runs, motion is allowed and the page opens at its top,
+      and takes it away again after a grace time unless the intro script took over. Without JS or with reduced motion
+      the page shows at once.
+      The script also marks `.world-on` when the browser has WebGL 2 at all, so the hero shows its loading state instead
+      of the painted plaza from the first paint (src/scripts/3d/loading.ts confirms or drops it; without a confirmation
+      within the grace time the painted plaza comes back).
     -->
     <div class="intro-curtain" hidden aria-hidden="true">
       <img src={plLogo.src} width={plLogo.width} height={plLogo.height} alt="" />
-      <span class="intro-bar"></span>
+      <span class="intro-bar"><span class="intro-fill"></span></span>
+      <p class="intro-status" hidden><span>Cargando…</span> <span class="intro-pct">0%</span></p>
     </div>
     <script is:inline>
       (function () {
+        var html = document.documentElement;
         var curtain = document.currentScript && document.currentScript.previousElementSibling;
-        if (!curtain || location.hash || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
-        var state = (window.__plIntro = { t0: performance.now(), owned: false });
-        curtain.hidden = false;
+        var state = (window.__plIntro = { t0: performance.now(), owned: false, world: false });
+        var webgl = 'WebGL2RenderingContext' in window;
+        if (webgl) html.classList.add('world-on');
+        var show = curtain && !location.hash && matchMedia('(prefers-reduced-motion: no-preference)').matches;
+        if (show) curtain.hidden = false;
         setTimeout(function () {
-          if (!state.owned) curtain.remove();
-        }, 1200);
+          if (show && !state.owned) curtain.remove();
+          if (!state.world) html.classList.remove('world-on');
+        }, webgl ? 3000 : 1200);
       })();
     </script>
     <a class="skip" href="#contenido">Saltar al contenido</a>

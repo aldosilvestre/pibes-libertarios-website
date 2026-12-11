@@ -6,7 +6,8 @@
  * with their fields, poplars and river (`./valley`), the red quebrada with its eroded towers (`./quebrada`), the camp.
  *
  * Build order matters for the first impression: the heavy generators are awaited one by one with a yield
- * in between, so the main thread keeps painting the static page while the world is assembled.
+ * in between, so the main thread keeps painting (the load curtain and its progress bar) while the world is assembled;
+ * each step reports its share of the load to `./loading`.
  *
  * Per frame: the flight places the camera, then one shared input (pointer / tilt / scroll speed, `./moments/input`)
  * and one set of shared light uniforms (`./moments/shared`) feed every stop. Nothing here allocates per frame.
@@ -21,6 +22,7 @@ import { createCampStop } from './community-scene';
 import { createFlight } from './flight';
 import { createSerpentStop, PLINTH_HEIGHT } from './hero-scene';
 import { createLionStop } from './lion-scene';
+import { worldProgress } from './loading';
 import { createPostsMoment } from './moments/constellation';
 import { SceneInput } from './moments/input';
 import { createLogoMoment, type MomentFrame } from './moments/logo';
@@ -38,8 +40,18 @@ const FOV = 36;
 const SHADOW_HALF = 26; // half-size of the sun shadow window around the focus (world units)
 const SHADOW_MAP = 2048;
 
-/** Lets the browser paint between heavy build steps. */
-const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/**
+ * Share of the whole load (see `./loading`) done after each build step, by the time each took on a 4× throttled
+ * phone profile (the lion's relief is the longest); the runtime reports the steps before (up to 0.22: page load and
+ * the two code chunks) and the stage the shader compile after (0.9 → 0.98).
+ */
+const LOAD = { sky: 0.25, terrain: 0.32, city: 0.46, moments: 0.5, valley: 0.52, quebrada: 0.54, lion: 0.8, camp: 0.85, scatter: 0.87, lights: 0.89 } as const;
+
+/** Reports a finished build step and lets the browser paint (the load curtain's bar too) before the next one. */
+const step = (progress: number) => {
+  worldProgress(progress);
+  return new Promise<void>((resolve) => setTimeout(resolve, 0));
+};
 /** After the last reaction settles, the on-demand rung keeps drawing this long (ms) for the slower followers. */
 const SETTLE_TAIL = 600;
 
@@ -54,44 +66,49 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
 
   const sky = createSky(ctx.tier);
   scene.add(sky.group);
-  await yieldToBrowser();
+  await step(LOAD.sky);
 
   const terrain = await createTerrain(ctx.tier);
   scene.add(terrain);
-  await yieldToBrowser();
+  await step(LOAD.terrain);
 
   // Stop 1: the Plaza 9 de Julio, the painted city round the serpent on its stone base.
   const city = await createCity(ctx.tier, ctx.renderer, stopView(0));
   scene.add(city.group);
   const serpent = createSerpentStop(ctx.tier, environment, anisotropy);
+  serpent.group.name = 'pl-serpent'; // names: debugging / layout checks find the stop subjects by them
   serpent.group.position.set(PLAZA.x, PLAZA.height + PLINTH_HEIGHT, PLAZA.z);
   scene.add(serpent.group);
-  await yieldToBrowser();
+  await step(LOAD.city);
 
   // Manifesto and posts: the PL emblem with its motes, the fireflies and the constellation.
   const logo = await createLogoMoment(ctx.tier, environment);
   const posts = await createPostsMoment(ctx.tier);
+  logo.group.name = 'pl-emblem';
+  posts.group.name = 'pl-posts';
   scene.add(logo.group, posts.group);
-  await yieldToBrowser();
+  await step(LOAD.moments);
 
   // The valles (poplars, the river) and the quebrada (eroded towers) along the way.
   scene.add(createValley(ctx.tier));
-  await yieldToBrowser();
+  await step(LOAD.valley);
   scene.add(createQuebrada(ctx.tier));
-  await yieldToBrowser();
+  await step(LOAD.quebrada);
 
   // Stop 4: the lion carved in the quebrada's cliff.
   const lion = await createLionStop(ctx.tier, Math.min(high ? 8 : 2, anisotropy));
+  lion.mesh.name = 'pl-lion';
   scene.add(lion.mesh);
-  await yieldToBrowser();
+  await step(LOAD.lion);
 
   // Stop 3: the community campfire (with its light: the light stays in the scene, only its intensity changes).
   const camp = await createCampStop(ctx.tier, anisotropy);
+  camp.group.name = 'pl-camp';
   scene.add(camp.group);
-  await yieldToBrowser();
+  await step(LOAD.camp);
 
   scene.add(createScatter(ctx.tier));
-  await yieldToBrowser();
+  await step(LOAD.scatter);
 
   // Lights: the sun (shadows on the high tier), a hemisphere fill that tints the shade with the sky.
   const sun = new DirectionalLight(0xffffff, 3);
@@ -216,5 +233,6 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
       environment?.dispose();
     },
   };
+  worldProgress(LOAD.lights);
   return handle;
 };

@@ -226,8 +226,9 @@ export async function createPostsMoment(tier: Tier): Promise<Moment> {
       }
       position.needsUpdate = true;
       const wide = matchMedia('(min-width: 901px)').matches;
-      // in the sky: above the heading on wide screens, the strip under the header on narrow ones
-      const [x, y, distance, ndcHeight] = wide ? [0.05, 0.6, 140, 0.42] : [0, 0.74, 140, 0.15];
+      // in the sky: above the heading on wide screens; on narrow ones in the band the stuck posts panel leaves above its
+      // heading (src/styles/sections/posts.css), clear of it
+      const [x, y, distance, ndcHeight] = wide ? [0.05, 0.6, 140, 0.42] : [0, 0.75, 140, 0.12];
       placeInView(constellation.position, view, camera, x, y, distance);
       constellation.scale.setScalar(ndcHeight * ndcScale(camera, distance).y);
       constellation.lookAt(view.eye);

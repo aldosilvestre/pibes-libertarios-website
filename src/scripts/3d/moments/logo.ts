@@ -6,8 +6,9 @@
  *    the grey L sits behind, as in the artwork. One mesh, one draw call (caps / sides coloured per vertex)
  *  - material: lacquered metal with sky reflections on the high tier, a back-lit rim and a soft brand-colour glow so
  *    it stays yellow against the setting sun; plain satin on the phone tier
- *  - placement: computed from the manifesto stop camera on every resize, beside the copy panel on wide screens and in
- *    the strip under it on narrow ones
+ *  - placement: computed from the manifesto stop camera on every resize, beside the copy panel on wide screens; on
+ *    narrow ones in the middle of the view, which the flight frames in the space the section leaves under its copy
+ *    (`STOPS` in `../flight`, odd/tasks/mobile-polish.md S2)
  *  - motion: rises, grows and turns in with the camera's nearness to the stop (never a fade, S14: it starts as a speck
  *    under its spot, and the motes fly in from afar growing from specks), hovers, leans towards the pointer / tilt and
  *    with the scroll speed; reduced motion = the finished pose, no hover
@@ -225,8 +226,8 @@ export async function createLogoMoment(tier: Tier, envMap: Texture | null): Prom
     group,
     layout(camera, pixelRatio) {
       const wide = matchMedia('(min-width: 901px)').matches;
-      // wide: in the open sky right of the copy panel; narrow: in the landscape strip under the panel
-      const [x, y, distance, ndcWidth] = wide ? [0.74, 0.56, 46, 0.36] : [0, -0.76, 34, 0.9];
+      // wide: in the open sky right of the copy panel; narrow: on the view's axis (the flight puts it under the panel)
+      const [x, y, distance, ndcWidth] = wide ? [0.74, 0.56, 46, 0.36] : [0, 0, 34, 0.72];
       placeInView(base, view, camera, x, y, distance);
       size = (ndcWidth * ndcScale(camera, distance).x) / logoWidth;
       group.position.copy(base);

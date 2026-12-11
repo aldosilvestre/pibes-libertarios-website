@@ -6,7 +6,7 @@
  *    the first of the next, so the borders are those midpoints of the flight's timeline. The flight
  *    (src/scripts/3d/flight.ts) announces its stops' scroll intervals with a `pl:flight-holds` event after every
  *    ScrollTrigger refresh; one ScrollTrigger over the whole page then tells which place the scroll is in
- *  - the label of the new place slides in behind a wipe (clip-path), the old one wipes out ahead of it: moves and
+ *  - the label of the new place slides in behind a wipe (clip-path) once the old one has wiped out of its spot: moves and
  *    wipes, never an opacity fade. When the 3D landscape mounts (`.has-3d`) the current label wipes in
  *  - where: the chip never covers the header, the hero card, a panel or card of the sections, the lion's window or
  *    the solid bars (`OBSTACLES`). The page scrolls through every corner of the screen, so no single spot stays free:
@@ -272,6 +272,16 @@ export function initPlaceLabels(root: HTMLElement): void {
       return Math.min(box.r, r) > Math.max(box.l, l) && Math.min(box.b, b) > Math.max(box.t, t);
     });
 
+  /** True when another label on screen (shown or wiping out) covers `box`. */
+  const overLabel = (box: Box, self: HTMLElement): boolean => {
+    for (const [other, slot] of at) {
+      if (other === self) continue;
+      const o = boxAt(other, slot);
+      if (Math.min(box.r, o.r) > Math.max(box.l, o.l) && Math.min(box.b, o.b) > Math.max(box.t, o.t)) return true;
+    }
+    return false;
+  };
+
   // ── Every frame while the page moves ───────────────────────────────────────────────────────────────────────
   let ticking = false;
   let last = 0;
@@ -302,10 +312,13 @@ export function initPlaceLabels(root: HTMLElement): void {
         restUntil = now + REST;
       }
     }
-    // The current label comes in at the first spot that stays free while it wipes in.
+    // The current label comes in at the first spot that stays free while it wipes in, and not over a label that is
+    // still wiping out there (the new place's label takes the old one's spot once it has gone: no two chips at once).
     if (label && (!at.has(label) || leaving.has(label)) && now >= restUntil) {
       const ahead = motion.matches ? IN.delay + IN.duration + 0.3 : 2 * LEAD;
-      const free = [prefer, ...slots()].find((slot): slot is Slot => !!slot && !blocked(boxAt(label, slot), ahead));
+      const fits = (slot: Slot | null): slot is Slot => !!slot && !blocked(boxAt(label, slot), ahead);
+      const waitForOld = fits(prefer) && overLabel(boxAt(label, prefer), label);
+      const free = waitForOld ? undefined : [prefer, ...slots()].find((slot): slot is Slot => fits(slot) && !overLabel(boxAt(label, slot), label));
       if (free) {
         enter(label, free);
         prefer = null;
