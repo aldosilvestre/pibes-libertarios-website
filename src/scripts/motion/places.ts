@@ -26,6 +26,7 @@ const BORDERS = [0.5, 2.5, 4.5] as const;
 const OBSTACLES = [
   'header',
   '#main-menu',
+  '.to-top',
   '.hero-copy',
   '.hero-art .logo-big',
   '.hero-art .stamp',

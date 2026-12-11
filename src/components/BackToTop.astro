@@ -1,0 +1,22 @@
+---
+// Floating "back to top" button, on every screen size. Without JS it is a plain `#top` link (the HTML spec scrolls
+// `#top` to the start of the document) and stays visible; with JS it only appears once the reader has left the hero,
+// slides in and out (transform only, no opacity fade) and scrolls up smoothly unless the reader asked for reduced motion.
+---
+
+<a class="to-top" href="#top" aria-label="Volver arriba" data-magnetic="0.25">
+  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></path>
+  </svg>
+</a>
+
+<script>
+  import { backToTop } from '../scripts/motion/dom/back-to-top';
+  import { magnetic } from '../scripts/motion/dom/pointer';
+
+  const button = document.querySelector<HTMLAnchorElement>('.to-top');
+  if (button) {
+    backToTop(button);
+    magnetic([button]);
+  }
+</script>
