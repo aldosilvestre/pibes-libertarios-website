@@ -1,5 +1,6 @@
 ---
 // "La batalla cultural": each word lights up as the paragraph scrolls in; key words get highlighted.
+// The stylesheet shows every word lit (no JS / reduced motion); the dim start state is set by GSAP only.
 const text =
   'La política va detrás de la cultura. Si queremos un país libre, primero hay que ganar las ideas: en el aula, en las redes y en la mesa de cada casa salteña.';
 /** Words (as written, with punctuation) that get the yellow highlight once lit. */
@@ -9,27 +10,52 @@ const words = text.split(' ');
 ---
 
 <section class="manifesto" id="batalla" aria-labelledby="batalla-tag">
-  <p class="tag" id="batalla-tag">La batalla cultural</p>
-  <p class="fill" id="fill">
-    {words.map((word, i) => (
-      <Fragment>
-        <span class:list={['w', { k: keyWords.includes(word) }]}>{word}</span>{i < words.length - 1 && ' '}
-      </Fragment>
-    ))}
-  </p>
+  <!-- .m-panel only gets a look under `.has-3d` (a readable panel over the 3D landscape) -->
+  <div class="m-panel">
+    <p class="tag" id="batalla-tag">La batalla cultural</p>
+    <p class="fill" id="fill">
+      {words.map((word, i) => (
+        <Fragment>
+          <span class:list={['w', { k: keyWords.includes(word) }]}>{word}</span>{i < words.length - 1 && ' '}
+        </Fragment>
+      ))}
+    </p>
+  </div>
 </section>
 
 <script>
-  import { clamp, onFrame } from '../scripts/frame';
+  import { gsap } from '../scripts/motion/gsap';
+  import { handBack, itemsIn, playOnEnter, whenMotion } from '../scripts/motion/dom/reveal';
 
   const fill = document.getElementById('fill');
-  const words = fill ? [...fill.querySelectorAll('.w')] : [];
+  const tag = document.getElementById('batalla-tag');
 
   if (fill) {
-    onFrame(({ vh }) => {
-      const fr = fill.getBoundingClientRect();
-      const on = Math.round(clamp((vh * 0.9 - fr.top) / (fr.height * 0.6 + vh * 0.2)) * words.length);
-      words.forEach((w, i) => w.classList.toggle('on', i < on));
+    const words = [...fill.querySelectorAll<HTMLElement>('.w')];
+    whenMotion(() => {
+      if (tag) playOnEnter(itemsIn(tag, { x: -24, y: 0, duration: 0.6 }), tag, 'top 88%');
+
+      // The words light up one after the other while the paragraph scrolls through (scrubbed: scrolling back dims
+      // them again), from when its top reaches 90% of the viewport until 60% of it has passed 70%.
+      const unlit = getComputedStyle(document.documentElement).getPropertyValue('--unlit').trim() || '#8F8C82';
+      const STEP = 0.1;
+      const tl = gsap.timeline({
+        defaults: { duration: 0.3, ease: 'none' },
+        scrollTrigger: {
+          trigger: fill,
+          start: 'top 90%',
+          end: () => `top+=${fill.offsetHeight * 0.6} 70%`,
+          scrub: 0.3,
+          invalidateOnRefresh: true,
+        },
+      });
+      tl.from(words, { color: unlit, stagger: STEP }, 0);
+      words.forEach((word, i) => {
+        if (!word.classList.contains('k')) return;
+        const [r, g, b] = gsap.utils.splitColor(getComputedStyle(word).backgroundColor) as number[];
+        tl.from(word, { backgroundColor: `rgba(${r}, ${g}, ${b}, 0)` }, i * STEP);
+      });
+      return handBack(tag);
     });
   }
 </script>

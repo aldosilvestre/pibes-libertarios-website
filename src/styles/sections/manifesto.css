@@ -1,4 +1,5 @@
-/* "La batalla cultural": words light up while scrolling; key words get the yellow highlight. */
+/* "La batalla cultural": words light up while scrolling; key words get the yellow highlight.
+   The stylesheet is the lit end state (no JS, reduced motion); the Manifesto script dims the words with GSAP. */
 .manifesto { max-width: 1240px; margin: auto; padding: 150px 64px; }
 .manifesto .tag { margin-bottom: 40px; }
 .fill {
@@ -8,9 +9,8 @@
   letter-spacing: -.03em;
   text-transform: uppercase;
 }
-.fill .w { color: var(--unlit); transition: color .25s, background-color .25s; }
-.fill .w.on { color: var(--ink); }
-.fill .w.on.k { background: var(--yellow); }
+.fill .w { color: var(--ink); }
+.fill .w.k { background: var(--yellow); }
 
 @media (max-width: 900px) {
   .manifesto { padding: 80px 32px; }
@@ -20,9 +20,4 @@
   .manifesto { padding: 64px 20px; }
   .fill { font-size: clamp(30px, 8.2vw, 44px); }
   .manifesto .tag { margin-bottom: 28px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fill .w { color: var(--ink); }
-  .fill .w.k { background: var(--yellow); }
 }

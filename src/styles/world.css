@@ -1,0 +1,151 @@
+/*
+ * 3D layer. Everything below `html.has-3d` applies only once WebGL is on and the first frame is drawn
+ * (src/scripts/3d/stage.ts adds the class); without WebGL or JS the page is the static design.
+ *
+ * The persistent canvas sits behind the page, so under `.has-3d` the section backgrounds become transparent and
+ * the copy moves onto PANELS: the brand's own cards (paper / ink, 2px ink border, hard yellow shadow) at 96 % opacity.
+ * Ink on that paper is ≥ 15:1, white on the dark panel ≥ 14:1, whatever the landscape does behind.
+ * Marquee, support and footer stay opaque on purpose: they are the page's solid "bars" and the end card.
+ */
+
+/* Section backgrounds turn transparent over the canvas once it is drawn, at once: no crossfade (S14). The hero has its
+   own wipe (below); the canvas never fades either (base.css would). */
+.stage-canvas,
+.hero-copy, .m-panel, .team-head, .posts-head, .lion-copy, .c-head,
+.team, .posts, .lion-pin, .community { transition: none; }
+
+html.has-3d {
+  --panel: rgba(255, 255, 255, .96);
+  --panel-dark: rgba(14, 14, 12, .84);
+  --panel-edge: 8px 8px 0 var(--yellow), 8px 8px 0 2px var(--ink);
+}
+
+/* Soft vignette over the canvas: focus on the middle, text panels sit on calmer edges. */
+.has-3d body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0) 55%, rgba(10, 5, 18, .38) 100%);
+}
+
+/* A card on the landscape (the hero's card is the same in the static page: hero.css). */
+.has-3d .m-panel,
+.has-3d .team-head,
+.has-3d .posts-head,
+.has-3d .lion-copy {
+  background: var(--panel);
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: var(--panel-edge);
+}
+.has-3d .c-head {
+  background: var(--panel-dark);
+  border: 2px solid var(--line-dark);
+  border-radius: 18px;
+  padding: 36px 40px;
+}
+
+/* ── Hero: the 3D plaza (serpent among the painted layers) replaces the CSS one; card and chips stay put ──── */
+/* No crossfade (S14): the canvas is there at once, and the painted stage over it is wiped away upwards while the 3D
+   camera cranes down into the same square; then it stops painting. It wipes back in if WebGL is lost. */
+.has-3d .stage-canvas { transition: none; }
+.hero-plaza { clip-path: inset(0 0 0 0); transition: clip-path 1.3s cubic-bezier(.65, 0, .35, 1), visibility 0s linear 0s; }
+.has-3d .hero-plaza {
+  clip-path: inset(0 0 100% 0);
+  visibility: hidden;
+  transition: clip-path 1.3s cubic-bezier(.65, 0, .35, 1), visibility 0s linear 1.3s;
+}
+
+/* While the 3D world loads (odd/tasks/mobile-polish.md S1), `.world-on` (src/scripts/3d/loading.ts): the painted plaza
+   is not shown, since the 3D one would replace it moments later. The picture area is ink with the PL logo and the
+   world's real progress (`.hero-load`, Hero.astro) until the canvas is drawn; then both go with the plaza's wipe above
+   (no fade, S14). The load curtain usually covers all this (the wipe then happens out of sight: `.world-cut`). Without
+   WebGL or JS, or once the world fails, there is no `.world-on`: the painted plaza as before. */
+.world-on .plaza-stage { visibility: hidden; }
+.world-on .hero-plaza { background: radial-gradient(circle at 77% 50%, #29281f, var(--ink) 60%); }
+.world-on .hero-load {
+  display: grid;
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 1.3s cubic-bezier(.65, 0, .35, 1), visibility 0s linear 0s;
+}
+.world-on.has-3d .hero-load {
+  clip-path: inset(0 0 100% 0);
+  visibility: hidden;
+  transition: clip-path 1.3s cubic-bezier(.65, 0, .35, 1), visibility 0s linear 1.3s;
+}
+.world-cut .hero-plaza,
+.world-cut .hero-load { transition: none !important; }
+@media (max-width: 900px) {
+  .world-on .hero-plaza { background: radial-gradient(circle at 50% 22%, #29281f, var(--ink) 55%); }
+  /* the picture window is the top of the hero: its wipe starts when the plaza's reaches it, so they move as one */
+  .world-on.has-3d .hero-load { transition: clip-path .7s cubic-bezier(.33, 0, .35, 1) .6s, visibility 0s linear 1.3s; }
+}
+
+/* ── Manifesto / team / posts: the heading block is the panel, the cards float on the landscape ──────────── */
+.has-3d .manifesto { max-width: none; padding: 120px 40px; }
+.has-3d .m-panel { max-width: 960px; margin: 0 auto 0 clamp(0px, 6vw, 96px); padding: 56px 60px; }
+.has-3d .m-panel .fill { font-size: clamp(34px, 4vw, 60px); }
+.has-3d .team,
+.has-3d .posts { background: transparent; border: 0; }
+.has-3d .team .inner { padding-block: 110px; }
+.has-3d .team-head { margin-bottom: 28px; padding: 36px 40px; }
+.has-3d .team-note { margin-bottom: 28px; }
+.has-3d .posts-head { margin: 0 64px; padding: 24px 32px; }
+
+/* ── Lion: the carving fills the left of the screen; a panel carries the copy on the right ──────────────── */
+.has-3d .lion-pin { background: transparent; }
+.has-3d .lion-bg { display: none; }
+.has-3d .lion-art { background: none; border-radius: 0; padding: 0; }
+.has-3d .lion-art .lion-mark { /* stays in the DOM, visually hidden: it carries the lion's accessible description */
+  position: absolute;
+  width: 1px;
+  aspect-ratio: auto;
+  height: 1px;
+  opacity: 0;
+}
+.has-3d .lion-copy { padding: 40px 44px; }
+.has-3d .lion-copy p { margin-top: 20px; }
+@media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
+  .has-3d .lion-sec { height: 280vh; }
+  .has-3d .lion-art { transform: none; }
+}
+
+/* ── Community: open sky above the fire, then the channels on dark panels ───────────────────────────────── */
+.has-3d .community { background: transparent; padding-top: 62vh; }
+.has-3d .community .inner { padding-top: 40px; }
+.has-3d .more-title {
+  display: inline-block;
+  padding: 7px 14px;
+  background: var(--panel-dark);
+  border-radius: 8px;
+}
+.has-3d .more a { background: var(--panel-dark); }
+.has-3d .socials a { background: var(--panel-dark); }
+
+/* ── Phones and tablets: the landscape shows above the copy panel instead of beside it (hero: hero.css) ─── */
+@media (max-width: 900px) {
+  /* the space under the copy is the PL emblem's window: the flight frames the emblem in it (flight.ts `narrow`) */
+  .has-3d .manifesto { padding: 72px 16px 38svh; }
+  .has-3d .m-panel { margin: 0; padding: 32px 22px; max-width: none; }
+  .has-3d .team-head { padding: 28px 22px; }
+  .has-3d .posts-head { margin: 0 20px; padding: 18px 20px; }
+
+  .has-3d .lion-art { min-height: 42svh; width: 100%; max-width: none; aspect-ratio: auto; }
+  .has-3d .lion-pin { padding-top: 0; }
+  .has-3d .lion-grid { padding: 0 16px; gap: 0; }
+  .has-3d .lion-copy { padding: 28px 22px; }
+
+  .has-3d .community { padding-top: 46svh; }
+  .has-3d .c-head { padding: 28px 22px; }
+}
+
+@media (max-width: 560px) {
+  .has-3d .team-head, .has-3d .m-panel, .has-3d .lion-copy { box-shadow: 5px 5px 0 var(--yellow), 5px 5px 0 2px var(--ink); }
+}
+
+/* Reduced motion: the camera cuts between stops, so the long pinned sections are not needed. */
+@media (prefers-reduced-motion: reduce) {
+  .has-3d .lion-copy { opacity: 1; transform: none; clip-path: none; }
+}

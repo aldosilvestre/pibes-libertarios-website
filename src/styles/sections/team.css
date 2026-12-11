@@ -33,13 +33,8 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px;
 }
-.members li {
-  opacity: 0;
-  transform: translateY(28px);
-  transition: opacity 500ms ease, transform 500ms var(--ease-out);
-  transition-delay: calc(var(--d, 0) * 70ms);
-}
-.members li.in { opacity: 1; transform: none; }
+/* The cards are visible by default: their staggered entrance (Team script) sets its hidden start state with GSAP. */
+@media (scripting: none) { .members li { opacity: 1; transform: none; } }
 
 .member {
   position: relative;
@@ -150,9 +145,15 @@
 }
 .m-back .m-name { font-size: 14px; color: var(--on-dark); }
 
+/* The hover flip is keyed on the <li> (its box never moves) so the pointer tilt below cannot make it flicker. */
 @media (hover: hover) and (pointer: fine) {
-  .member:not(.is-flipped):hover .m-front { transform: rotateY(-180deg); }
-  .member:not(.is-flipped):hover .m-back { transform: rotateY(0); }
+  .members li:hover > .member:not(.is-flipped) .m-front { transform: rotateY(-180deg); }
+  .members li:hover > .member:not(.is-flipped) .m-back { transform: rotateY(0); }
+}
+
+/* Subtle 3D tilt towards the pointer (--rx / --ry eased by GSAP, src/scripts/motion/dom/pointer.ts). */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .member { transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); }
 }
 
 @media (max-width: 900px) {
@@ -178,7 +179,6 @@
 
 /* Reduced motion: no slide-in and no 3D flip; faces cross-fade instead. */
 @media (prefers-reduced-motion: reduce) {
-  .members li { opacity: 1; transform: none; }
   .m-face { transition: opacity 200ms ease !important; transform: none !important; }
   .m-back { opacity: 0; }
   .member.is-flipped .m-back, .member:hover .m-back { opacity: 1; }

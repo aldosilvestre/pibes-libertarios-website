@@ -1,5 +1,6 @@
 ---
-// Sticky header: brand, main menu (dropdown at ≤900px) and "Sumate" CTA.
+// Sticky header: brand, main menu (dropdown at ≤900px) and "Sumate" CTA. GSAP shrinks it once the page scrolls,
+// hides it while reading down and shows it on the way up (src/scripts/motion/dom/header.ts); the CTA is magnetic.
 import plLogo from '../assets/brand/pl-logo.png';
 import { menu } from '../data/navigation';
 ---
@@ -16,15 +17,24 @@ import { menu } from '../data/navigation';
         <li><a href={item.href}>{item.label}</a></li>
       ))}
     </ul>
-    <a class="btn" href="#comunidad">Sumate</a>
+    <a class="btn" href="#comunidad" data-magnetic="0.35">Sumate</a>
   </nav>
 </header>
 
 <script>
-  import { compact } from '../scripts/frame';
+  import { headerOnScroll } from '../scripts/motion/dom/header';
+  import { magnetic } from '../scripts/motion/dom/pointer';
 
+  /** Same breakpoint as the CSS dropdown menu. */
+  const compact = matchMedia('(max-width: 900px)');
+  const header = document.querySelector<HTMLElement>('body > header');
   const toggle = document.querySelector<HTMLButtonElement>('.menu-toggle');
   const menu = document.getElementById('main-menu');
+
+  if (header) {
+    headerOnScroll(header);
+    magnetic(header.querySelectorAll<HTMLElement>('[data-magnetic]'));
+  }
 
   if (toggle && menu) {
     const isOpen = () => toggle.getAttribute('aria-expanded') === 'true';

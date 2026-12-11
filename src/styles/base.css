@@ -105,6 +105,25 @@ img { height: auto; }
 }
 .gadsden { display: block; width: 100%; height: auto; }
 
+/* The single three.js canvas (src/scripts/3d/stage.ts): fixed behind the whole page, revealed after its first frame.
+   `lvh` keeps it from resizing when a phone's address bar collapses. It is 80px taller than the viewport at the bottom:
+   headless Chromium leaves the last ~80px of a fixed WebGL canvas empty when a sticky header is present, and the
+   scene's framing (flight.ts) compensates for the extra height, so nothing visible moves. */
+.stage-canvas {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: calc(100vh + 80px);
+  height: calc(100lvh + 80px);
+  display: block;
+  z-index: -2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 900ms ease;
+}
+.has-3d .stage-canvas { opacity: 1; }
+
 @media (max-width: 900px) {
   html { scroll-padding-top: 88px; }
   .inner { padding: 80px 32px; }

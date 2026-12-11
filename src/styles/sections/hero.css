@@ -1,46 +1,120 @@
-/* Hero: copy + black art panel (parallax logo, rotating star, snake line drawn on scroll). */
-.hero { display: grid; grid-template-columns: 1.1fr .9fr; min-height: calc(100vh - 72px); }
+/*
+ * Hero: the copy on a paper card over the Plaza 9 de Julio (src/components/Hero.astro). The plaza is a stage of five
+ * painted layers placed like the 3D plaza's first frame (src/scripts/3d/city.ts); with WebGL the canvas takes over
+ * (`.has-3d` in world.css wipes this stage away). The card and the chips carry the text, so contrast never depends on
+ * the picture: ink on paper ≥ 15:1, muted copy on paper ≥ 8:1, yellow on ink ≥ 15:1.
+ */
+.hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1.1fr .9fr;
+  align-items: center;
+  min-height: calc(100vh - 76px);
+}
+
+/* ── The painted plaza ────────────────────────────────────────────────────────────────────────────────────── */
+.hero-plaza {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  container-type: size;
+  /* past the stage, if a screen shape ever shows it: golden-hour sky over warm pavement */
+  background: linear-gradient(#f0b27e 0 45%, #b39478 60%);
+}
+/*
+ * The stage is the 3D hero frame of a 1440 × 900 screen (16:10, the header included): it covers the box and keeps the
+ * serpent's spot (`--fx`, `--fy` of the stage) on the same point of the screen as the 3D framing (`--cx`, `--cy` of
+ * the box; the box starts under the 76px header).
+ */
+.plaza-stage {
+  --fx: .74;
+  --fy: .609;
+  --cx: 74cqw;
+  --cy: calc((100cqh + 76px) * .609 - 76px);
+  --w: max(100cqw, (100cqh + 76px) * 1.6);
+  position: absolute;
+  width: var(--w);
+  aspect-ratio: 16 / 10;
+  left: calc(var(--cx) - var(--fx) * var(--w));
+  top: calc(var(--cy) - var(--fy) * var(--w) * .625);
+}
+/* the pavement: warm stone from the 3D pavement's horizon down, under every layer */
+.plaza-stage::before {
+  content: "";
+  position: absolute;
+  left: -50%;
+  width: 200%;
+  top: 62%;
+  height: 220%;
+  background: linear-gradient(#cdb59b, #bea288 18%, #b39478 45%);
+}
+.plaza-layer {
+  position: absolute;
+  display: block;
+  max-width: none;
+  height: auto;
+  user-select: none;
+  pointer-events: none;
+}
+/* Each layer where the 3D hero camera sees it (src/scripts/3d/city.ts projected at 1440 × 900), far to near. The far
+   hills are stretched like in 3D. */
+.plaza-sky { left: -2%; top: -10.2%; width: 104%; height: 73.8%; }
+.plaza-facades { left: -2.4%; top: 46.3%; width: 35.8%; }
+.plaza-catedral { left: 40.5%; top: 29.5%; width: 33.3%; }
+.plaza-cabildo { left: 77.6%; top: 31.7%; width: 44.3%; }
+.plaza-plaza {
+  left: 55.2%;
+  top: 19.4%;
+  width: 58.7%;
+  /* soft sides and its painted pavement melting into the ground, as in 3D */
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 94%, transparent), linear-gradient(0deg, transparent, #000 10%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 94%, transparent), linear-gradient(0deg, transparent, #000 10%);
+  mask-composite: intersect;
+}
+
+/* ── Copy card and brand chips ────────────────────────────────────────────────────────────────────────────── */
 .hero-copy {
-  padding: 72px 40px 56px 64px;
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 28px;
+  gap: 24px;
+  margin: 44px 0 44px 40px;
+  padding: 48px 48px 44px;
+  background: rgba(255, 255, 255, .96);
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: 8px 8px 0 var(--yellow), 8px 8px 0 2px var(--ink);
 }
 .hero h1 {
-  font-size: clamp(54px, 6.6vw, 104px);
+  font-size: clamp(48px, 5.6vw, 88px);
   line-height: .95;
   letter-spacing: -.035em;
   text-transform: uppercase;
 }
 .hero p { font-size: 20px; line-height: 1.6; max-width: 540px; color: var(--muted); }
-.hero-art {
-  position: relative;
-  background: var(--ink);
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-}
-.hero-art .star {
-  position: absolute;
-  width: 150%;
-  aspect-ratio: 1;
-  left: -25%;
-  top: -25%;
-  transform: rotate(var(--rot, 0deg));
-}
+.hero-art { position: relative; align-self: stretch; }
+/* PL logo as a small badge (same ink chip as the header), the stamp as a caption: readable on any part of the plaza. */
 .hero-art .logo-big {
-  position: relative;
-  width: 78%;
-  transform: translateY(var(--ly, 0px)) scale(var(--ls, 1));
-  filter: drop-shadow(0 24px 40px rgba(0, 0, 0, .6));
+  position: absolute;
+  right: 32px;
+  bottom: 32px;
+  width: 112px;
+  padding: 10px 12px;
+  background: var(--ink);
+  border-radius: 12px;
 }
-.hero-art .snake-draw { position: absolute; inset: auto 0 0 0; width: 100%; height: auto; }
-.snake-path { stroke-dasharray: 1; stroke-dashoffset: var(--draw, 1); }
 .hero-art .stamp {
   position: absolute;
-  left: 28px;
-  bottom: 28px;
+  left: 32px;
+  bottom: 32px;
+  padding: 8px 12px;
+  background: var(--ink);
+  border-radius: 8px;
   font-family: var(--brand);
   color: var(--yellow);
   font-size: 13px;
@@ -48,23 +122,95 @@
   text-transform: uppercase;
 }
 
+/* Phones and tablets: the plaza opens above the card (the same window the 3D plaza uses). */
 @media (max-width: 900px) {
-  .hero { grid-template-columns: 1fr; min-height: 0; }
-  .hero-copy { padding: 64px 32px; }
-  .hero h1 { font-size: clamp(48px, 8vw, 76px); }
-  .hero-art { min-height: 440px; }
-  .hero-art .logo-big { width: min(70%, 420px); }
+  .hero { display: flex; flex-direction: column; align-items: stretch; min-height: calc(100svh - 76px); }
+  .hero-art { order: -1; flex: 1 0 42svh; min-height: 42svh; }
+  /* the serpent's spot in the middle of the window, a little below its centre, as in the 3D narrow framing */
+  .plaza-stage {
+    --cx: 50cqw;
+    --cy: 25svh;
+    --w: max(192cqw, 66svh);
+  }
+  .hero-copy { margin: 0 16px 32px; padding: 32px 24px; }
+  .hero h1 { font-size: clamp(36px, 10vw, 60px); }
+  /* the chips ride the sky at the top of the window so they never hide the serpent */
+  .hero-art .logo-big { width: 76px; right: 16px; top: 16px; bottom: auto; padding: 7px 8px; }
+  .hero-art .stamp { left: 16px; top: 16px; bottom: auto; font-size: 10px; }
 }
 
 @media (max-width: 560px) {
-  .hero-copy { padding: 48px 20px; gap: 24px; }
-  .hero h1 { font-size: clamp(40px, 11.5vw, 62px); }
+  .hero-copy { margin: 0 12px 28px; padding: 26px 20px; box-shadow: 5px 5px 0 var(--yellow), 5px 5px 0 2px var(--ink); }
   .hero p { font-size: 17px; }
   .hero .tag { font-size: 12px; }
-  .hero-art { min-height: 360px; }
-  .hero-art .stamp { left: 20px; bottom: 20px; font-size: 11px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .snake-path { stroke-dashoffset: 0; }
+/* Loading state of the picture area while the 3D world loads (Hero.astro; shown and wiped away by world.css under
+   `.world-on`): the PL logo over the world's real progress, the same as the load curtain's. Decorative (aria-hidden). */
+.hero-load {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-content: center;
+  justify-items: center;
+  gap: 18px;
+  pointer-events: none;
+}
+.hero-load img { width: min(40%, 180px); height: auto; }
+.hero-load-bar,
+.intro-bar {
+  display: block;
+  width: min(40vw, 200px);
+  height: 4px;
+  overflow: hidden;
+  background: var(--line-dark);
+  transform-origin: 0 50%;
+}
+.hero-load-bar { width: min(50%, 180px); }
+.hero-load-fill,
+.intro-fill {
+  display: block;
+  height: 100%;
+  background: var(--yellow);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+/* "Cargando… 42%": light on ink ≥ 13:1, the count in yellow ≥ 15:1 */
+.hero-load-status,
+.intro-status {
+  display: flex;
+  gap: .7em;
+  margin: 0;
+  font-family: var(--brand);
+  font-size: 12px;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: var(--on-dark);
+}
+.hero-load-pct,
+.intro-pct { min-width: 4ch; color: var(--yellow); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .hero-load { gap: 14px; }
+  .hero-load-status { font-size: 11px; }
+}
+
+/* Load intro curtain (BaseLayout + src/scripts/motion/intro.ts): ink screen with the PL logo over a yellow bar, which
+   is the 3D world's real progress while it loads (with the "Cargando…" line under it).
+   Hidden in the HTML; only the inline script shows it, and never without JS or with reduced motion. */
+.intro-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 26px;
+  background: var(--ink);
+}
+.intro-curtain[hidden] { display: none; }
+.intro-curtain img { width: min(52vw, 260px); height: auto; }
+.intro-status { margin-top: -8px; }
+.intro-status[hidden] { display: none; }
+@media (scripting: none), (prefers-reduced-motion: reduce) {
+  .intro-curtain { display: none; }
 }

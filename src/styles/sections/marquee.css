@@ -1,4 +1,4 @@
-/* Yellow marquee (moved by script; speeds up with scroll velocity). */
+/* Yellow marquee (moved by GSAP: speed, direction and skew follow the scroll; static without JS / reduced motion). */
 .marquee {
   background: var(--yellow);
   border-block: 2px solid var(--ink);
@@ -7,7 +7,6 @@
 }
 .marquee-track {
   display: flex;
-  gap: 44px;
   width: max-content;
   white-space: nowrap;
   font-family: var(--brand);
@@ -15,6 +14,9 @@
   text-transform: uppercase;
   letter-spacing: -.01em;
 }
+/* Each phrase carries its own trailing space (instead of a flex gap), so the two copies are exactly half the track
+   each and the loop wraps without a jump. */
+.marquee-track span { padding-right: 44px; }
 .marquee-track span::after { content: "★"; margin-left: 44px; }
 
 @media (max-width: 560px) {

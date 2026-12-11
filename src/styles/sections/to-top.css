@@ -1,0 +1,35 @@
+/*
+ * Floating "back to top" button (src/components/BackToTop.astro, src/scripts/motion/dom/back-to-top.ts).
+ * Brand ink circle with the yellow hard shadow of the cards, bottom-right on every size, above the safe area on phones.
+ * Hidden state is set by the script only (transform + visibility), so without JS the link stays usable.
+ */
+.to-top {
+  position: fixed;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, calc(env(safe-area-inset-bottom) + 12px));
+  z-index: 45; /* above the page and the place label, below the header (50) and its menu */
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--yellow);
+  border: 2px solid var(--yellow);
+  box-shadow: 3px 3px 0 var(--yellow);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .2s var(--ease-out), color .2s var(--ease-out);
+}
+.to-top svg { width: 24px; height: 24px; }
+.to-top.is-hidden { visibility: hidden; pointer-events: none; }
+.to-top:focus-visible { outline: 3px solid var(--yellow); outline-offset: 4px; }
+@media (hover: hover) and (pointer: fine) {
+  .to-top:hover { background: var(--yellow); color: var(--ink); }
+}
+.to-top:active { scale: .94; }
+
+@media (max-width: 560px) {
+  .to-top { width: 46px; height: 46px; right: max(14px, env(safe-area-inset-right)); }
+  .to-top svg { width: 21px; height: 21px; }
+}

@@ -1,4 +1,4 @@
-/* Lion: pinned panel, yellow circle grows, lion straightens and the copy fades in. Static at ≤900px. */
+/* Lion: pinned panel, yellow circle grows, lion straightens and the copy wipes in. Static at ≤900px. */
 .lion-sec { height: 150vh; position: relative; }
 .lion-pin {
   position: sticky;
@@ -33,8 +33,10 @@
   display: grid;
   place-items: center;
 }
+.lion-art { position: relative; }
 .lion-art .lion-mark { width: 78%; }
-.lion-copy { opacity: var(--lt, 0); transform: translateY(calc((1 - var(--lt, 0)) * 50px)); }
+/* The copy is visible by default: the Lion script wipes it in with GSAP (hidden start state set by JS only). */
+@media (scripting: none) { .lion-copy { opacity: 1; transform: none; clip-path: none; } }
 .lion-copy .hl { background: var(--ink); color: var(--yellow); }
 .lion-copy h2 { font-size: 58px; line-height: .95; letter-spacing: -.035em; text-transform: uppercase; }
 .lion-copy p { font-size: 20px; line-height: 1.6; margin: 26px 0 0; max-width: 540px; }
@@ -51,7 +53,6 @@
     max-width: 680px;
   }
   .lion-art { width: min(100%, 300px); justify-self: center; transform: none; }
-  .lion-copy { opacity: 1; transform: none; }
   .lion-copy h2 { font-size: clamp(38px, 6vw, 58px); }
 }
 
@@ -68,5 +69,9 @@
   .lion-pin { position: relative; height: auto; padding: 120px 0; }
   .lion-bg { clip-path: none; }
   .lion-art { transform: none; }
-  .lion-copy { opacity: 1; transform: none; }
+}
+/* Phones with the 3D landscape: the same bottom padding as with motion, so the carved lion the camera holds on sits
+   between the header and the copy panel just as it does then (src/scripts/3d/flight.ts frames it there). */
+@media (prefers-reduced-motion: reduce) and (max-width: 560px) {
+  .has-3d .lion-pin { padding-bottom: 64px; }
 }

@@ -1,0 +1,66 @@
+/*
+ * Place labels of the 3D journey (src/components/PlaceLabels.astro, src/scripts/motion/places.ts): a small ink chip
+ * naming the place of Salta the camera flies through. Only with the 3D landscape (`.has-3d`); the script slides and
+ * wipes them in and out (clip-path + transform, never opacity). Yellow and white on ink: ≥ 15:1.
+ *
+ * Where it sits is up to the script: it keeps the chip off the header, the hero card, every panel and card and the
+ * lion's window (odd/tasks/threejs-gsap.md S16) by picking, while the page moves, the first free spot of a short list
+ * per screen size and setting `left/right/top/bottom` on the label. On a spot by the screen's edge the label turns
+ * into a narrow vertical tab (`.is-tab`, read from top to bottom); on phones that is its usual shape, 14 px wide so it
+ * fits beside the panels' 16 px margin.
+ */
+.place-labels { display: none; }
+.has-3d .place-labels {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+}
+.place-label {
+  position: absolute;
+  right: 24px;
+  top: 90px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 14px 8px 10px;
+  background: var(--ink);
+  border-radius: 8px;
+  box-shadow: 3px 3px 0 var(--yellow);
+  white-space: nowrap;
+  font-family: var(--brand);
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--paper);
+}
+.place-label + .place-label { visibility: hidden; }
+.place-step {
+  padding-inline-end: 10px;
+  border-inline-end: 1px solid rgba(255, 255, 255, .35);
+  color: var(--yellow);
+}
+
+@media (max-width: 900px) {
+  .place-label { font-size: 11px; padding: 7px 12px 7px 9px; }
+}
+
+/* The edge tab: vertical, read from top to bottom, flush with the side of the screen it sits on. */
+.place-label.is-tab {
+  writing-mode: vertical-rl;
+  gap: 8px;
+  padding: 10px 2px 12px;
+  font-size: 10px;
+  letter-spacing: .14em;
+  border-radius: 0 6px 6px 0;
+  box-shadow: 2px 2px 0 var(--yellow);
+}
+.place-label.is-tab[data-side="right"] {
+  border-radius: 6px 0 0 6px;
+  box-shadow: -2px 2px 0 var(--yellow);
+}
+.place-label.is-tab .place-step { padding-inline-end: 8px; }

@@ -2,7 +2,9 @@
 import '../styles/global.css';
 import brandFont from '../assets/fonts/montserrat-bold.ttf?url';
 import textFont from '../assets/fonts/montserrat-text-variable.woff2?url';
+import plLogo from '../assets/brand/pl-logo.png';
 import ScrollProgress from '../components/ScrollProgress.astro';
+import World3D from '../components/World3D.astro';
 import { withBase } from '../lib/url';
 
 interface Props {
@@ -22,14 +24,47 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
     <title>{title}</title>
     <meta name="description" content={description} />
     {canonical && <link rel="canonical" href={canonical} />}
-    <link rel="icon" href={withBase('favicon.svg')} type="image/svg+xml" />
+    <link rel="icon" href={withBase('favicon-48.png')} type="image/png" sizes="48x48" />
+    <link rel="icon" href={withBase('icon-512.png')} type="image/png" sizes="512x512" />
+    <link rel="apple-touch-icon" href={withBase('apple-touch-icon.png')} />
     <!-- Both families are used above the fold (headline + body copy). -->
     <link rel="preload" href={brandFont} as="font" type="font/ttf" crossorigin />
     <link rel="preload" href={textFont} as="font" type="font/woff2" crossorigin />
   </head>
   <body>
+    <!--
+      Load intro curtain, also the loading screen of the 3D world (src/scripts/motion/intro.ts): the bar shows the
+      world's real progress and the status line counts it while WebGL builds the scene. Hidden in the HTML: the inline
+      script below shows it before the first paint only when JS runs, motion is allowed and the page opens at its top,
+      and takes it away again after a grace time unless the intro script took over. Without JS or with reduced motion
+      the page shows at once.
+      The script also marks `.world-on` when the browser has WebGL 2 at all, so the hero shows its loading state instead
+      of the painted plaza from the first paint (src/scripts/3d/loading.ts confirms or drops it; without a confirmation
+      within the grace time the painted plaza comes back).
+    -->
+    <div class="intro-curtain" hidden aria-hidden="true">
+      <img src={plLogo.src} width={plLogo.width} height={plLogo.height} alt="" />
+      <span class="intro-bar"><span class="intro-fill"></span></span>
+      <p class="intro-status" hidden><span>Cargando…</span> <span class="intro-pct">0%</span></p>
+    </div>
+    <script is:inline>
+      (function () {
+        var html = document.documentElement;
+        var curtain = document.currentScript && document.currentScript.previousElementSibling;
+        var state = (window.__plIntro = { t0: performance.now(), owned: false, world: false });
+        var webgl = 'WebGL2RenderingContext' in window;
+        if (webgl) html.classList.add('world-on');
+        var show = curtain && !location.hash && matchMedia('(prefers-reduced-motion: no-preference)').matches;
+        if (show) curtain.hidden = false;
+        setTimeout(function () {
+          if (show && !state.owned) curtain.remove();
+          if (!state.world) html.classList.remove('world-on');
+        }, webgl ? 3000 : 1200);
+      })();
+    </script>
     <a class="skip" href="#contenido">Saltar al contenido</a>
     <ScrollProgress />
+    <World3D />
     <slot />
   </body>
 </html>

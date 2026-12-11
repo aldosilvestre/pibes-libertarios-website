@@ -1,6 +1,6 @@
 /*
  * Global stylesheet, imported once by the layout. Order matters: tokens → base →
- * sections (page order). Inside each file, responsive overrides (900 / 720 / 560 px)
+ * sections (page order), then `world.css` (the 3D layer, only active under `.has-3d`). Inside each file, responsive overrides (900 / 720 / 560 px)
  * come before the reduced-motion block so its static layout always wins.
  */
 @import "./tokens.css";
@@ -16,3 +16,6 @@
 @import "./sections/community.css";
 @import "./sections/support.css";
 @import "./sections/footer.css";
+@import "./sections/places.css";
+@import "./sections/to-top.css";
+@import "./world.css";
