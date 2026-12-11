@@ -286,7 +286,12 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
     });
     holds[0][0] = 0;
 
+    const progress = tl.progress();
     tl.clear();
+    // Each flight tween records `cursor.s` when it first renders and puts that value back when the playhead returns
+    // before its start. Rebuilt mid-page (say, after a reload there), the first tween would record the stop the camera
+    // is on and send the camera back there, not to the hero, at the top of the page: rebuild from the hero.
+    cursor.s = 0;
     STOPS.forEach((stop, i) => {
       tl.addLabel(stop.label, holds[i][0]);
       if (i === lastStop) return;
@@ -298,7 +303,8 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
     // Land on the current scroll position right away (unless the scrub is mid-catch-up: it gets there by itself).
     if (scrub) {
       const catchUp = scrub.getTween();
-      if (!catchUp || !catchUp.isActive()) tl.progress(scrub.progress);
+      // mid-catch-up: back where it was, so the tweens render (and record) from the hero up to the current stop
+      tl.progress(!catchUp || !catchUp.isActive() ? scrub.progress : progress);
     } else {
       tl.time(Math.min(Math.max(scrollY, 0), max), true);
     }
