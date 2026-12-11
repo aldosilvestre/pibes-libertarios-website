@@ -13,8 +13,10 @@ Requiere Node.js ≥ 22.23.4 (lo que pide Astro 7).
 npm install        # instala dependencias
 npm run dev        # servidor de desarrollo en http://localhost:8787 (y en la red local: http://<IP-de-esta-PC>:8787)
 npm run build      # genera el sitio estático en dist/
-npm run preview    # sirve dist/ localmente en http://localhost:8787
+npm run preview    # sirve dist/ en http://localhost:8787 (también en la red local)
 ```
+
+El servidor de desarrollo y el de preview escuchan en toda la red local (`server.host: true` en `astro.config.mjs`) y no tienen autenticación: usalos en redes de confianza. Para que solo escuchen en esta PC, quitá `host: true` o corré `npm run dev -- --host 127.0.0.1`.
 
 ## 3D
 
