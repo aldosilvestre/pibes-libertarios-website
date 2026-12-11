@@ -8,7 +8,7 @@
  * Marquee, support and footer stay opaque on purpose: they are the page's solid "bars" and the end card.
  */
 
-/* Backgrounds fade out while the canvas fades in (see `.stage-canvas` in base.css). */
+/* Section backgrounds turn transparent over the canvas once it is drawn (the hero has its own wipe, below). */
 .hero-copy, .m-panel, .team-head, .posts-head, .lion-copy, .c-head {
   transition: background-color 900ms ease, box-shadow 900ms ease;
 }
@@ -30,8 +30,7 @@ html.has-3d {
   background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, 0) 55%, rgba(10, 5, 18, .38) 100%);
 }
 
-/* A card on the landscape. */
-.has-3d .hero-copy,
+/* A card on the landscape (the hero's card is the same in the static page: hero.css). */
 .has-3d .m-panel,
 .has-3d .team-head,
 .has-3d .posts-head,
@@ -48,31 +47,15 @@ html.has-3d {
   padding: 36px 40px;
 }
 
-/* ── Hero: copy panel on the left, the serpent's summit in the open window on the right ─────────────────── */
-.has-3d .hero { min-height: calc(100vh - 76px); align-items: center; }
-.has-3d .hero-copy { margin: 44px 0 44px 40px; padding: 48px 48px 44px; gap: 24px; }
-.has-3d .hero h1 { font-size: clamp(48px, 5.6vw, 88px); }
-.has-3d .hero-art { background: transparent; overflow: visible; align-self: stretch; }
-.has-3d .hero-art .star,
-.has-3d .hero-art .snake-draw { display: none; }
-/* PL logo as a small badge (same ink chip as the header), stamp as a caption: both stay readable on any sky. */
-.has-3d .hero-art .logo-big {
-  position: absolute;
-  right: 32px;
-  bottom: 32px;
-  width: 112px;
-  padding: 10px 12px;
-  background: var(--ink);
-  border-radius: 12px;
-  transform: none;
-  filter: none;
-}
-.has-3d .hero-art .stamp {
-  left: 32px;
-  bottom: 32px;
-  padding: 8px 12px;
-  background: var(--ink);
-  border-radius: 8px;
+/* ── Hero: the 3D plaza (serpent among the painted layers) replaces the CSS one; card and chips stay put ──── */
+/* No crossfade (S14): the canvas is there at once, and the painted stage over it is wiped away upwards while the 3D
+   camera cranes down into the same square; then it stops painting. It wipes back in if WebGL is lost. */
+.has-3d .stage-canvas { transition: none; }
+.hero-plaza { clip-path: inset(0 0 0 0); transition: clip-path 1.3s cubic-bezier(.65, 0, .35, 1), visibility 0s linear 0s; }
+.has-3d .hero-plaza {
+  clip-path: inset(0 0 100% 0);
+  visibility: hidden;
+  transition: clip-path 1.3s cubic-bezier(.65, 0, .35, 1), visibility 0s linear 1.3s;
 }
 
 /* ── Manifesto / team / posts: the heading block is the panel, the cards float on the landscape ──────────── */
@@ -116,16 +99,8 @@ html.has-3d {
 .has-3d .more a { background: var(--panel-dark); }
 .has-3d .socials a { background: var(--panel-dark); }
 
-/* ── Phones and tablets: the landscape shows above the copy panel instead of beside it ──────────────────── */
+/* ── Phones and tablets: the landscape shows above the copy panel instead of beside it (hero: hero.css) ─── */
 @media (max-width: 900px) {
-  .has-3d .hero { display: flex; flex-direction: column; min-height: calc(100svh - 76px); }
-  .has-3d .hero-art { order: -1; flex: 1 0 42svh; min-height: 42svh; }
-  .has-3d .hero-copy { margin: 0 16px 32px; padding: 32px 24px; }
-  .has-3d .hero h1 { font-size: clamp(36px, 10vw, 60px); }
-  /* the chips ride the sky at the top of the window so they never hide the serpent */
-  .has-3d .hero-art .logo-big { width: 76px; right: 16px; top: 16px; bottom: auto; padding: 7px 8px; }
-  .has-3d .hero-art .stamp { left: 16px; top: 16px; bottom: auto; font-size: 10px; }
-
   .has-3d .manifesto { padding: 72px 16px; }
   .has-3d .m-panel { margin: 0; padding: 32px 22px; max-width: none; }
   .has-3d .team-head { padding: 28px 22px; }
@@ -141,9 +116,7 @@ html.has-3d {
 }
 
 @media (max-width: 560px) {
-  .has-3d .hero-copy { margin: 0 12px 28px; padding: 26px 20px; }
   .has-3d .team-head, .has-3d .m-panel, .has-3d .lion-copy { box-shadow: 5px 5px 0 var(--yellow), 5px 5px 0 2px var(--ink); }
-  .has-3d .hero-copy { box-shadow: 5px 5px 0 var(--yellow), 5px 5px 0 2px var(--ink); }
 }
 
 /* Reduced motion: the camera cuts between stops, so the long pinned sections are not needed. */

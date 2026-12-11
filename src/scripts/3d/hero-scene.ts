@@ -1,5 +1,6 @@
 /**
- * Hero stop: the giant Gadsden serpent (a rattlesnake in brand yellow) coiled on the rocky crown of the summit.
+ * Hero stop: the giant Gadsden serpent (a rattlesnake in brand yellow) coiled on a stone base in the Plaza 9 de Julio,
+ * in front of the painted monument (`./city`).
  *
  *  - body = one tube swept along a spline (coil spiralling up, S-shaped neck, thin tail). The cross-section is a
  *    loaf, not a circle (flat belly, rounded back) and the radius tapers to a thin neck behind a broad head
@@ -11,6 +12,8 @@
  *    glossy eyes with an amber iris and a vertical slit pupil
  *  - reacts (S8): the head follows the cursor (or the phone's tilt), the coil tightens and the neck draws back with
  *    the scroll speed, the tongue flicks when the cursor comes close. Reduced motion: the static pose
+ *  - the base: two dressed octagonal steps of warm stone and a soft contact shadow under the coil (the only grounding
+ *    on the low tier, which has no shadow maps)
  *  - tier 'low' (phones): fewer rings and segments, smaller maps, no reflections, no shadows
  */
 import {
@@ -23,9 +26,12 @@ import {
   LatheGeometry,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
   MeshDepthMaterial,
+  MeshLambertMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
   Quaternion,
   RepeatWrapping,
   SphereGeometry,
@@ -35,68 +41,70 @@ import {
   type Material,
   type Texture,
 } from 'three';
-import { CROWN_RADIUS, SUMMIT, summitHeight } from './field';
 import type { MomentFrame } from './moments/logo';
 import { SCENE_PARS, SKIN_LIGHT, sceneUniforms } from './moments/shared';
-import { heightFromCanvas, normalMapFromHeight } from './moments/textures';
+import { heightFromCanvas, normalMapFromHeight, stoneMaps } from './moments/textures';
 import { createRandom, lerp, smoothstep } from './noise';
-import { createRockMaterial, gridOcclusion } from './terrain';
 import type { Tier } from './runtime';
 
 export type StopFrame = MomentFrame;
 
 export interface StopObject {
   group: Group;
-  update(frame: StopFrame): void;
+  /** Returns true while a reaction (to the pointer, the tilt or the scroll) is still easing towards its target. */
+  update(frame: StopFrame): boolean | void;
 }
 
-/** Detailed patch of the summit (the coarse terrain cannot resolve the crown the serpent rests on). */
-function createSummit(tier: Tier): Mesh {
-  const cell = tier === 'high' ? 0.4 : 0.8;
-  const n = Math.round((CROWN_RADIUS * 2) / cell) + 1;
-  const positions = new Float32Array(n * n * 3);
-  const normals = new Float32Array(n * n * 3);
-  const heights = new Float32Array(n * n);
-  const eps = cell;
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      const x = SUMMIT.x - CROWN_RADIUS + i * cell;
-      const z = SUMMIT.z - CROWN_RADIUS + j * cell;
-      const d = Math.hypot(x - SUMMIT.x, z - SUMMIT.z);
-      const k = (j * n + i) * 3;
-      // the rim sinks a little below the coarse terrain so the two surfaces never cross visibly
-      const y = summitHeight(x, z) - 0.35 * smoothstep(CROWN_RADIUS - 4, CROWN_RADIUS, d);
-      heights[j * n + i] = y;
-      positions.set([x, y, z], k);
-      const dx = summitHeight(x + eps, z) - summitHeight(x - eps, z);
-      const dz = summitHeight(x, z + eps) - summitHeight(x, z - eps);
-      const inv = 1 / Math.hypot(dx, 2 * eps, dz);
-      normals.set([-dx * inv, 2 * eps * inv, -dz * inv], k);
-    }
+/** Height of the serpent's stone base above the pavement (the serpent's group origin is its top). */
+export const PLINTH_HEIGHT = 1.15;
+
+/**
+ * The serpent's base: two octagonal steps of dressed, warm stone (the colour of the monument's pedestal) and a soft
+ * contact shadow, everything below the group origin (the top of the base).
+ */
+function createPlinth(tier: Tier, anisotropy: number): { meshes: Mesh[]; dispose(): void } {
+  const high = tier === 'high';
+  const maps = stoneMaps(high ? 256 : 128, anisotropy);
+  maps.map.repeat.set(3, 1);
+  maps.normal.repeat.set(3, 1);
+  // a warm bounce (emissive from the same map) like the pavement's: the low sun only grazes it
+  const bounce = { emissive: 0xffc29a, emissiveMap: maps.map, emissiveIntensity: 0.32 };
+  const stone = high
+    ? new MeshStandardMaterial({ color: 0xf3dcc0, map: maps.map, normalMap: maps.normal, normalScale: new Vector2(0.6, 0.6), roughness: 0.86, ...bounce })
+    : new MeshLambertMaterial({ color: 0xf3dcc0, map: maps.map, ...bounce });
+  if (!high) maps.normal.dispose();
+  const lower = new Mesh(new CylinderGeometry(6.05, 6.3, 0.55, 8, 1).translate(0, 0.275 - PLINTH_HEIGHT, 0), stone);
+  const upper = new Mesh(new CylinderGeometry(5.05, 5.2, PLINTH_HEIGHT - 0.55, 8, 1).translate(0, -(PLINTH_HEIGHT - 0.55) / 2, 0), stone);
+  for (const m of [lower, upper]) {
+    m.rotation.y = Math.PI / 8;
+    m.castShadow = high;
+    m.receiveShadow = high;
   }
-  const index = new Uint32Array((n - 1) * (n - 1) * 6);
-  let o = 0;
-  for (let j = 0; j < n - 1; j++) {
-    for (let i = 0; i < n - 1; i++) {
-      const a = j * n + i;
-      index.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], o);
-      o += 6;
-    }
-  }
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
-  geometry.setAttribute('aAO', new BufferAttribute(gridOcclusion(heights, n, n, cell, tier === 'high' ? [2, 5, 12] : [1, 3, 6]), 1));
-  geometry.setIndex(new BufferAttribute(index, 1));
-  geometry.computeBoundingSphere();
-  const material = createRockMaterial({ bump: 12, low: tier !== 'high', ao: true });
-  material.polygonOffset = true;
-  material.polygonOffsetFactor = -2;
-  material.polygonOffsetUnits = -2;
-  const mesh = new Mesh(geometry, material);
-  mesh.castShadow = tier === 'high';
-  mesh.receiveShadow = tier === 'high';
-  return mesh;
+
+  // contact shadow: a radial falloff, darkest under the coil, on the base's top and on the pavement round it
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  const falloff = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  falloff.addColorStop(0, 'rgba(0, 0, 0, .55)');
+  falloff.addColorStop(0.55, 'rgba(0, 0, 0, .4)');
+  falloff.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  g.fillStyle = falloff;
+  g.fillRect(0, 0, size, size);
+  const shadowMap = new CanvasTexture(canvas);
+  const shadowMaterial = new MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const onTop = new Mesh(new PlaneGeometry(10.4, 10.4).rotateX(-Math.PI / 2).translate(0, 0.01, 0), shadowMaterial);
+  const onGround = new Mesh(new PlaneGeometry(17, 17).rotateX(-Math.PI / 2).translate(0, 0.02 - PLINTH_HEIGHT, 0), shadowMaterial);
+  onGround.material = shadowMaterial.clone();
+  (onGround.material as MeshBasicMaterial).opacity = 0.5;
+  return {
+    meshes: [lower, upper, onTop, onGround],
+    dispose() {
+      maps.map.dispose();
+      maps.normal.dispose();
+    },
+  };
 }
 
 const COLS = 24; // dorsal / lateral scale columns round the body
@@ -611,7 +619,7 @@ function buildTube(rings: Ring[], from: number, to: number, radial: number, orig
 /** Azimuth (radians, in the x / z plane) the serpent faces: towards the hero camera, a little off-axis. */
 const HEADING = Math.atan2(0.43, -0.9) + 0.8;
 
-/** Spline through the coil (spiralling up the summit), neck and tail, in coordinates relative to the summit. */
+/** Spline through the coil (spiralling up from the top of the base), neck and tail, relative to the group origin. */
 function bodyCurve(): { curve: CatmullRomCurve3; neckStart: Vector3 } {
   const points: Vector3[] = [];
   const stepsPerTurn = 20;
@@ -627,7 +635,7 @@ function bodyCurve(): { curve: CatmullRomCurve3; neckStart: Vector3 } {
     const a = theta0 + dir * dTheta;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    points.push(new Vector3(x, summitHeight(SUMMIT.x + x, SUMMIT.z + z) + above, z));
+    points.push(new Vector3(x, above, z));
   }
   for (let k = 0; k <= turns * stepsPerTurn; k++) {
     const turn = k / stepsPerTurn;
@@ -635,7 +643,7 @@ function bodyCurve(): { curve: CatmullRomCurve3; neckStart: Vector3 } {
     const r = lerp(r0, r1, (turn / turns) ** 0.9);
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    points.push(new Vector3(x, summitHeight(SUMMIT.x + x, SUMMIT.z + z) + lift + pitch * turn, z));
+    points.push(new Vector3(x, lift + pitch * turn, z));
   }
   const coilEnd = points[points.length - 1].clone();
 
@@ -774,14 +782,14 @@ function createRattle(): Group {
 }
 
 export interface SerpentStop extends StopObject {
-  summit: Mesh;
+  update(frame: StopFrame): boolean;
   dispose(): void;
 }
 
 export function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy = 1): SerpentStop {
   const high = tier === 'high';
   const group = new Group();
-  const summit = createSummit(tier);
+  const plinth = createPlinth(tier, Math.min(high ? 8 : 2, anisotropy));
 
   const { curve, neckStart } = bodyCurve();
   const samples = high ? 600 : 280;
@@ -866,8 +874,8 @@ export function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy
   rattle.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), tip.tangent.clone().negate());
   rattle.translateY(-0.02);
 
-  // The group sits at the summit's x / z; heights are absolute, so the summit patch goes to the scene separately.
-  group.add(coil, neckPivot, rattle);
+  // The group origin is the top of the base (placed in the plaza by `world.ts`).
+  group.add(coil, neckPivot, rattle, ...plinth.meshes);
 
   // --- reactions ---------------------------------------------------------------------------------------------
   const restForward = new Vector3(0, 0, 1).applyQuaternion(restQuaternion);
@@ -892,7 +900,6 @@ export function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy
 
   return {
     group,
-    summit,
     update({ time, dt, reduced, camera, input }) {
       if (reduced) {
         neckPivot.quaternion.identity();
@@ -902,7 +909,7 @@ export function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy
         tongue.rotation.x = 0;
         rattle.rotation.set(0, 0, 0);
         yaw = pitch = tension = 0;
-        return;
+        return false;
       }
       const k = 1 - Math.exp(-dt * 4);
       headPivot.getWorldPosition(headWorld);
@@ -952,10 +959,13 @@ export function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy
       tongue.rotation.x = provoked > 0 ? Math.sin(time * 42) * 0.18 : 0;
       rattle.rotation.z = Math.sin(time * 38) * (0.05 + tension * 0.06);
       rattle.rotation.x = Math.sin(time * 31) * (0.04 + tension * 0.05);
+      // still turning towards the cursor, still coiling or uncoiling, or mid-flick
+      return Math.abs(yawTarget - yaw) + Math.abs(pitchTarget - pitch) + Math.abs(tense - tension) > 0.004 || provoked > 0;
     },
     dispose() {
       depthMaterial?.dispose();
       iris.dispose();
+      plinth.dispose();
     },
   };
 }

@@ -1,8 +1,10 @@
 /**
- * Cinematic load intro (odd/tasks/threejs-gsap.md S5): the PL logo on an ink curtain, the curtain lifts and the hero
- * copy comes in staggered; when the 3D world mounts later (lazily, after load + idle) the camera descends onto the
- * serpent (`prepareDescent`, called by src/scripts/3d/flight.ts).
+ * Cinematic load intro (odd/tasks/threejs-gsap.md S5, S14): the PL logo on an ink curtain, the curtain lifts and the
+ * hero copy comes in staggered; when the 3D world mounts later (lazily, after load + idle) the camera cranes down into
+ * the Plaza 9 de Julio onto the serpent (`prepareDescent`, called by src/scripts/3d/flight.ts).
  *
+ *  - only moves and wipes, no fades (S14): the logo is wiped in if it is still decoding and rides up and out with the
+ *    curtain; the descent is one continuous camera move with soft ends
  *  - the curtain is in the HTML with `hidden` (BaseLayout). A tiny inline script shows it before the first paint only
  *    when JS runs and motion is allowed, and removes it again after `HARD_CAP` ms unless this module took over in time.
  *    Without JS or with reduced motion there is no intro and the hero is visible at once
@@ -88,7 +90,9 @@ export function playIntro(): void {
   const logo = curtain.querySelector('img');
   const bar = curtain.querySelector('.intro-bar');
   const logoShown = !logo || (logo.complete && logo.naturalWidth > 0);
-  if (logo && !logoShown) gsap.set(logo, { autoAlpha: 0 });
+  const HIDDEN = 'inset(0% 0% 100% 0%)';
+  const SHOWN = 'inset(0% 0% 0% 0%)';
+  if (logo && !logoShown) gsap.set(logo, { clipPath: HIDDEN });
   // The bar fills like a loader while the logo decodes.
   if (bar) gsap.fromTo(bar, { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: 'power2.inOut' });
 
@@ -105,8 +109,9 @@ export function playIntro(): void {
       },
     });
     if (logo) {
-      tl.fromTo(logo, { autoAlpha: logoShown ? 1 : 0, scale: 0.9 }, { autoAlpha: 1, scale: 1, duration: 0.45, ease: 'power2.out' }, 0);
-      tl.to(logo, { yPercent: -30, autoAlpha: 0, duration: 0.32, ease: 'power2.in' }, 0.4);
+      // wiped in from the top if it was still decoding, then it rides up and out with the curtain
+      tl.fromTo(logo, { clipPath: logoShown ? SHOWN : HIDDEN, scale: 0.9 }, { clipPath: SHOWN, scale: 1, duration: 0.45, ease: 'power2.out' }, 0);
+      tl.to(logo, { yPercent: -30, duration: 0.32, ease: 'power2.in' }, 0.4);
     }
     if (bar) tl.to(bar, { scaleX: 0, transformOrigin: '100% 50%', duration: 0.3, ease: 'power2.in' }, 0.4);
     tl.to(curtain, { yPercent: -100, duration: 0.55, ease: 'power4.inOut' }, 0.42);
@@ -141,9 +146,9 @@ export function prepareDescent(target: { lift: number }): (() => void) | null {
     }
     const tween = gsap.to(target, {
       lift: 0,
-      duration: 3.2,
+      duration: 3.4,
       delay: 0.15,
-      ease: 'power2.inOut',
+      ease: 'sine.inOut', // an even glide with soft ends
       onComplete: () => {
         running.delete(finish);
         if (!running.size) disarm();

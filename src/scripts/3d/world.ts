@@ -1,26 +1,31 @@
 /**
- * The Salta flight: terrain, physical sky, fog and light, plus the stops the page flies to (coiled serpent on the
- * summit, PL emblem at the manifesto, fireflies and a constellation at the posts, lion carved in the rock, campfire
- * of the community). Everything is built procedurally, so the scene ships no model or texture files.
+ * The Salta flight: terrain, physical sky, fog and light, plus the stops the page flies to (the serpent coiled in the
+ * Plaza 9 de Julio among the painted city, PL emblem at the manifesto, fireflies and a constellation at the posts, lion
+ * carved in the rock, campfire of the community). Everything is procedural except the plaza's painted layers, which
+ * reuse the static hero's images (`./city`).
  *
  * Build order matters for the first impression: the heavy generators are awaited one by one with a yield
  * in between, so the main thread keeps painting the static page while the world is assembled.
  *
  * Per frame: the flight places the camera, then one shared input (pointer / tilt / scroll speed, `./moments/input`)
  * and one set of shared light uniforms (`./moments/shared`) feed every stop. Nothing here allocates per frame.
+ * `animating()` tells the stage's last quality rung (which only draws while the camera moves) that a reaction to the
+ * pointer, the tilt or the scroll is still easing, so it keeps drawing until the scene is at rest.
  */
 import { DirectionalLight, FogExp2, HemisphereLight, MathUtils, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { SUN_HORIZONTAL } from './atmosphere';
-import { SUMMIT } from './field';
+import { createCity } from './city';
+import { PLAZA } from './field';
 import { createCampStop } from './community-scene';
 import { createFlight } from './flight';
-import { createSerpentStop } from './hero-scene';
+import { createSerpentStop, PLINTH_HEIGHT } from './hero-scene';
 import { createLionStop } from './lion-scene';
 import { createPostsMoment } from './moments/constellation';
 import { SceneInput } from './moments/input';
 import { createLogoMoment, type MomentFrame } from './moments/logo';
 import { syncSceneUniforms } from './moments/shared';
 import { skyEnvironment } from './moments/textures';
+import { stopView } from './moments/view';
 import { createScatter } from './scatter';
 import { createSky } from './sky';
 import type { SceneFactory, SceneHandle } from './stage';
@@ -32,6 +37,8 @@ const SHADOW_MAP = 2048;
 
 /** Lets the browser paint between heavy build steps. */
 const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** After the last reaction settles, the on-demand rung keeps drawing this long (ms) for the slower followers. */
+const SETTLE_TAIL = 600;
 
 export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
   const high = ctx.tier === 'high';
@@ -50,10 +57,12 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
   scene.add(terrain);
   await yieldToBrowser();
 
-  // Stop 1: the serpent and its rock tower crown the summit.
+  // Stop 1: the Plaza 9 de Julio, the painted city round the serpent on its stone base.
+  const city = await createCity(ctx.tier, ctx.renderer, stopView(0));
+  scene.add(city.group);
   const serpent = createSerpentStop(ctx.tier, environment, anisotropy);
-  serpent.group.position.set(SUMMIT.x, 0, SUMMIT.z);
-  scene.add(serpent.summit, serpent.group);
+  serpent.group.position.set(PLAZA.x, PLAZA.height + PLINTH_HEIGHT, PLAZA.z);
+  scene.add(serpent.group);
   await yieldToBrowser();
 
   // Manifesto and posts: the PL emblem with its motes, the fireflies and the constellation.
@@ -108,6 +117,8 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
   const sunUp = new Vector3();
   const focus = new Vector3();
   let shadowsOn = high;
+  /** `performance.now()` of the last frame on which a reaction was still easing. */
+  let busyAt = -Infinity;
 
   /** Moves the shadow window with the focus, snapped to whole shadow-map texels so edges do not shimmer. */
   function placeSun(): void {
@@ -148,13 +159,15 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
       frame.time = t;
       frame.dt = dt;
       frame.reduced = ctx.reduced;
-      serpent.update(frame);
+      const coiling = serpent.update(frame);
+      if (!ctx.reduced && (coiling || input.active)) busyAt = performance.now();
       logo.update(frame);
       posts.update(frame);
       lion.update(frame);
       camp.setFire(a.fire, t);
       camp.update(frame);
       sky.update(camera, a, t);
+      city.update(camera, a, ctx.reduced);
 
       if (shadowsOn) {
         sun.castShadow = a.sunIntensity > 0.8;
@@ -172,6 +185,7 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
       posts.layout(camera, pixelRatio);
     },
     bloom: () => flight.state.atmosphere.bloom,
+    animating: () => !ctx.reduced && (input.active || performance.now() - busyAt < SETTLE_TAIL),
     flight, // exposed for debugging through `window.__pl3d.world.handle().flight.holds`
     degrade(level) {
       if (level >= 2) {
@@ -184,6 +198,7 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
       flight.dispose();
       input.dispose();
       serpent.dispose();
+      city.dispose();
       environment?.dispose();
     },
   };

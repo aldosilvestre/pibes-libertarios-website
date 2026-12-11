@@ -27,7 +27,7 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAMP, CLIFF, SUMMIT, heightAt } from './field';
+import { CAMP, CLIFF, cityWeight, heightAt } from './field';
 import { SCENE_PARS, sceneUniforms } from './moments/shared';
 import { createNoise, createRandom } from './noise';
 import type { Tier } from './runtime';
@@ -187,10 +187,10 @@ export function createScatter(tier: Tier): Group {
       const z = -340 + random() * 420;
       const y = heightAt(x, z);
       const slope = Math.hypot(heightAt(x + 2, z) - y, heightAt(x, z + 2) - y) / 2;
-      const nearSummit = Math.hypot(x - SUMMIT.x, z - SUMMIT.z) < 22;
+      const inCity = cityWeight(x, z) > 0.02; // the paved square and the painted city round it
       const nearCamp = Math.hypot(x - CAMP.x, z - CAMP.z) < 7;
       const nearCliff = Math.hypot((x - CLIFF.x - 12) * 0.8, z - CLIFF.z) < 38;
-      if (y < maxHeight && slope < 0.5 && !nearSummit && !nearCamp && !nearCliff) return { x, y, z };
+      if (y < maxHeight && slope < 0.5 && !inCity && !nearCamp && !nearCliff) return { x, y, z };
     }
     return { x: 0, y: -50, z: 0 }; // hidden below the terrain
   };

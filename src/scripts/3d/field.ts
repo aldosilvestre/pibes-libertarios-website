@@ -12,8 +12,16 @@ const n2 = createNoise(23);
 const n3 = createNoise(37);
 const n4 = createNoise(51);
 
-/** Giant serpent: a pointed summit in the first valley range. */
-export const SUMMIT = { x: 0, z: 0, height: 36, radius: 34 } as const;
+/**
+ * Plaza 9 de Julio (the hero stop): a level square on the valley floor. The serpent coils on a stone base at its
+ * centre, the painted city (`city.ts`) stands round it; `height` is the pavement level.
+ */
+export const PLAZA = { x: 0, z: 0, height: 7, radius: 66 } as const;
+/** Where the hero camera stands (x, z): the hero stop in `flight.ts` and the painted city in `city.ts` use it. */
+export const HERO_EYE = { x: -36, z: 17.2 } as const;
+const AXIS_LENGTH = Math.hypot(PLAZA.x - HERO_EYE.x, PLAZA.z - HERO_EYE.z);
+/** Level direction of the hero view, from the eye to the plaza's centre. */
+const AXIS = { x: (PLAZA.x - HERO_EYE.x) / AXIS_LENGTH, z: (PLAZA.z - HERO_EYE.z) / AXIS_LENGTH } as const;
 
 /** Carved lion: a steep rock wall facing west. `slope` is rise per unit run towards +x. */
 export const CLIFF = { x: -112, z: -168, base: 8, slope: 1.9, top: 58, radius: 30 } as const;
@@ -65,7 +73,7 @@ function spineDistance(x: number, z: number): number {
   return best;
 }
 
-/** Direction the hero camera looks along (east-north-east); the land opens up that way so the summit meets the sky. */
+/** Direction the hero camera looks along (east-north-east, towards the cerro San Bernardo); the land opens up that way. */
 export const VISTA = { x: 0.9, z: -0.43 } as const;
 
 /** Terrain height without the authored features. */
@@ -77,9 +85,9 @@ function natural(x: number, z: number): number {
   let h = lerp(valley, 6 + 86 * ridged(wx, wz), range);
   // The flight's valley: low and open along the track, ranges rising on both sides.
   h = lerp(h, valley + 0.22 * (h - valley), 1 - smoothstep(48, 125, spineDistance(x, z)));
-  // Vista corridor behind the summit: the ranges flatten into low mesas, leaving open sky around the serpent.
-  const along = (x - SUMMIT.x) * VISTA.x + (z - SUMMIT.z) * VISTA.z;
-  const across = Math.abs(-(x - SUMMIT.x) * VISTA.z + (z - SUMMIT.z) * VISTA.x);
+  // Vista corridor behind the plaza: the ranges flatten into low mesas, leaving open sky behind the painted city.
+  const along = (x - PLAZA.x) * VISTA.x + (z - PLAZA.z) * VISTA.z;
+  const across = Math.abs(-(x - PLAZA.x) * VISTA.z + (z - PLAZA.z) * VISTA.x);
   const vista = (1 - smoothstep(70, 150, across)) * smoothstep(0, 30, along) * (1 - smoothstep(170, 300, along));
   return lerp(h, floor(wx, wz) + 0.22 * (h - floor(wx, wz)), vista);
 }
@@ -89,14 +97,33 @@ export function cliffPlane(x: number): number {
   return Math.max(CLIFF.base, Math.min(CLIFF.base + CLIFF.slope * (x - CLIFF.x), CLIFF.top));
 }
 
+/**
+ * 0..1: how far (x, z) lies inside the hero camera's view, a wedge from the eye along its axis: up to `halfTan` (the
+ * tangent of the half-angle) to either side and `far` units ahead, with soft edges.
+ */
+function heroView(x: number, z: number, halfTan: number, far: number): number {
+  const dx = x - HERO_EYE.x;
+  const dz = z - HERO_EYE.z;
+  const along = dx * AXIS.x + dz * AXIS.z;
+  const across = Math.abs(-dx * AXIS.z + dz * AXIS.x);
+  return smoothstep(-20, 10, along) * (1 - smoothstep(halfTan, halfTan + 0.35, across / Math.max(along, 8))) * (1 - smoothstep(far, far + 60, along));
+}
+
+/** 0..1: how much (x, z) belongs to the level pad: the square round `PLAZA` and the painted city the hero looks at. */
+export function cityWeight(x: number, z: number): number {
+  const square = 1 - smoothstep(PLAZA.radius, PLAZA.radius + 12, Math.hypot(x - PLAZA.x, z - PLAZA.z));
+  return Math.max(square, heroView(x, z, 1.15, 260));
+}
+
 export function heightAt(x: number, z: number): number {
   let h = natural(x, z);
 
-  // Serpent summit: the surroundings settle into a valley and a single cone rises out of it.
-  const ds = Math.hypot(x - SUMMIT.x, z - SUMMIT.z);
-  h = lerp(h, floor(x, z), 1 - smoothstep(SUMMIT.radius * 0.7, SUMMIT.radius * 2.2, ds));
-  const cone = Math.pow(Math.max(0, 1 - ds / SUMMIT.radius), 1.5);
-  h += SUMMIT.height * cone + 2.2 * n4(x / 5, z / 5) * cone;
+  // Plaza: the surroundings, and the land the hero camera looks across, settle into the valley floor (only the painted
+  // city and the painted cerro rise there); the square and the city's ground are level, a little under the pavement
+  // (`city.ts` lays it at `PLAZA.height`) so the two surfaces never cross.
+  const ds = Math.hypot(x - PLAZA.x, z - PLAZA.z);
+  h = lerp(h, floor(x, z), Math.max(1 - smoothstep(24, 75, ds), heroView(x, z, 1.2, 700)));
+  h = lerp(h, PLAZA.height - 0.45 + 0.2 * n4(x / 9, z / 9), cityWeight(x, z));
 
   // Carved wall: the terrain follows an inclined plane around the cliff centre, then relaxes back.
   const dc = Math.hypot((x - CLIFF.x) * 0.8, z - CLIFF.z);
@@ -109,29 +136,4 @@ export function heightAt(x: number, z: number): number {
   if (pad > 0) h = lerp(h, CAMP.height + 0.5 * n4(x / 6, z / 6), pad);
 
   return h;
-}
-
-const crownNoise = createNoise(71);
-
-/** Radius of the high-detail summit patch (see `createSummit`); beyond it `summitHeight` equals `heightAt`. */
-export const CROWN_RADIUS = 17;
-
-/**
- * Summit with its rocky crown: a flat-topped, irregular mantle laid over the cone so the serpent has a
- * stable, detailed place to coil. The coarse terrain mesh cannot resolve it, so a finer patch is built from this.
- */
-export function summitHeight(x: number, z: number): number {
-  const dx = x - SUMMIT.x;
-  const dz = z - SUMMIT.z;
-  const d = Math.hypot(dx, dz);
-  const base = heightAt(x, z);
-  if (d >= CROWN_RADIUS) return base;
-  const angle = Math.atan2(dz, dx);
-  const outline = d * (1 + 0.17 * crownNoise(Math.cos(angle) * 1.3, Math.sin(angle) * 1.3 + 4));
-  const top = heightAt(SUMMIT.x, SUMMIT.z) + 2.4;
-  const rough =
-    (1.15 * (1 - Math.abs(crownNoise(x * 0.42, z * 0.42))) ** 2 + 0.45 * crownNoise(x * 1.7 + 9, z * 1.7)) *
-    (0.35 + 0.65 * smoothstep(2.5, 9, d));
-  const crown = top - 1.5 * Math.max(0, outline - 4.9) + rough;
-  return lerp(base, crown, 1 - smoothstep(9.5, CROWN_RADIUS, d));
 }

@@ -7,6 +7,8 @@
  *  - scroll: measured from `scrollY` once per frame, so it follows whatever drives the page (native scroll, GSAP)
  *
  * Every listener is passive and `update` allocates nothing. With reduced motion all outputs rest at 0.
+ * `active` is true while new input waits for the next `update` or a smoothed output is still moving: the stage's
+ * on-demand quality rung keeps drawing for it.
  */
 
 /** A 2D value in canvas NDC (−1..1, +y up). */
@@ -36,6 +38,10 @@ export class SceneInput {
 
   private hasPointer = false;
   private tiltActive = false;
+  /** Pointer / tilt events arrived since the last `update`. */
+  private fresh = false;
+  /** Some smoothed output was still moving at the last `update`. */
+  private easing = false;
   private readonly tilt: Ndc = { x: 0, y: 0 };
   private tiltBase: { beta: number; gamma: number } | null = null;
   private lastY: number | null = null;
@@ -57,6 +63,11 @@ export class SceneInput {
     this.cleanups.push(() => target.removeEventListener(type, listener));
   }
 
+  /** New input is waiting, or the smoothed outputs have not come to rest yet. */
+  get active(): boolean {
+    return this.fresh || this.easing;
+  }
+
   /** The canvas box (it is fixed, so this only changes on resize). */
   measure(): void {
     const r = this.canvas.getBoundingClientRect();
@@ -66,12 +77,14 @@ export class SceneInput {
   private onPointer = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') return;
     this.hasPointer = true;
+    this.fresh = true;
     this.pointer.x = clamp(((event.clientX - this.rect.left) / this.rect.width) * 2 - 1, -1, 1);
     this.pointer.y = clamp(1 - ((event.clientY - this.rect.top) / this.rect.height) * 2, -1, 1);
   };
 
   private onLeave = (): void => {
     this.hasPointer = false;
+    this.fresh = true;
   };
 
   /** Tilt relative to a slowly adapting neutral pose, so it works however the phone is held. */
@@ -81,8 +94,12 @@ export class SceneInput {
     const base = this.tiltBase;
     base.beta += (event.beta - base.beta) * 0.01;
     base.gamma += (event.gamma - base.gamma) * 0.01;
-    this.tilt.x = clamp((event.gamma - base.gamma) / 18, -1, 1);
-    this.tilt.y = clamp(-(event.beta - base.beta) / 18, -1, 1);
+    const x = clamp((event.gamma - base.gamma) / 18, -1, 1);
+    const y = clamp(-(event.beta - base.beta) / 18, -1, 1);
+    // a phone at rest still streams orientation events: only a real turn counts as new input
+    if (!this.tiltActive || Math.abs(x - this.tilt.x) + Math.abs(y - this.tilt.y) > 0.01) this.fresh = true;
+    this.tilt.x = x;
+    this.tilt.y = y;
     this.tiltActive = true;
   };
 
@@ -94,9 +111,11 @@ export class SceneInput {
     if (reduced) {
       this.look.x = this.look.y = 0;
       this.steer = this.presence = this.scroll = this.energy = 0;
+      this.fresh = this.easing = false;
       return;
     }
     if (dt <= 0) return;
+    this.fresh = false;
     this.travel += moved;
     const speed = clamp(moved / Math.max(dt, 1 / 240), -8, 8);
     this.scroll += (speed - this.scroll) * ease(dt, 10);
@@ -105,10 +124,18 @@ export class SceneInput {
 
     const source = this.hasPointer ? this.pointer : this.tiltActive ? this.tilt : null;
     const k = ease(dt, 5);
-    this.look.x += ((source ? source.x : 0) - this.look.x) * k;
-    this.look.y += ((source ? source.y : 0) - this.look.y) * k;
+    const lookX = source ? source.x : 0;
+    const lookY = source ? source.y : 0;
+    this.look.x += (lookX - this.look.x) * k;
+    this.look.y += (lookY - this.look.y) * k;
     this.steer += ((source ? 1 : 0) - this.steer) * ease(dt, 2.5);
     this.presence += ((this.hasPointer ? 1 : 0) - this.presence) * ease(dt, 3);
+    this.easing =
+      Math.abs(lookX - this.look.x) + Math.abs(lookY - this.look.y) > 2e-3 ||
+      Math.abs((source ? 1 : 0) - this.steer) > 2e-3 ||
+      Math.abs((this.hasPointer ? 1 : 0) - this.presence) > 2e-3 ||
+      this.energy > 2e-3 ||
+      Math.abs(this.scroll) > 2e-3;
   }
 
   dispose(): void {

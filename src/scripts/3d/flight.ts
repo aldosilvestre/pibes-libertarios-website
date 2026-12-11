@@ -3,22 +3,26 @@
  *
  *  - every `Stop` belongs to a page section. Its hold interval comes from ScrollTrigger's own measurement of that
  *    section (so pins and spacers added by other ScrollTriggers are accounted for) and is re-read after every refresh
- *  - one paused timeline in scroll pixels: a label per stop where its hold starts and, between two holds, a tween of the
- *    stop coordinate `cursor.s` from i to i + 1 (eased at both ends). A ScrollTrigger from the top to the bottom of the
- *    page scrubs it with a short catch-up lag, so a given scroll position always lands on the same frame
+ *  - one paused timeline in scroll pixels: a label per stop where its hold starts and, between two holds, a linear
+ *    tween of the stop coordinate `cursor.s` from i to i + 1. A ScrollTrigger from the top to the bottom of the page
+ *    scrubs it with a short catch-up lag (which also rounds off the start and end of each flight), so a given scroll
+ *    position always lands on the same frame
  *  - `cursor.s` drives the Catmull-Rom spline (extra `via` points let flights rise over ridges), the atmosphere blend
- *    and the framing offset; pointer sway and a faint idle drift are added on top
+ *    and the framing offset; pointer sway and a faint idle drift are added on top. Between two stops the camera moves
+ *    at an even pace along the spline (arc length, S14): scrolling feels like steady travel, with no rush mid-flight
  *  - reduced motion (`gsap.matchMedia`): no scrub; the timeline is seeked to the raw scroll position and the camera cuts
  *    to the nearest stop, it never flies
- *  - the load intro (`../motion/intro`) may lift the first pose: the camera then descends onto the serpent
+ *  - the load intro (`../motion/intro`) may lift the first pose: the camera then cranes down into the Plaza 9 de Julio
+ *    onto the serpent, straight down and in (no wide orbit: the painted city must stay face on, see `./city`)
+ *  - the flight leaves the plaza by climbing out over the painted city (its layers slide out under the frame) and only
+ *    then banks round towards the cerros (the rest slide out at the side): places change by travel, never by a fade
  *  - nothing is allocated per frame: vectors, the framing tuple and the media query are created once
  */
 import { CatmullRomCurve3, MathUtils, type PerspectiveCamera, Vector3 } from 'three';
 import { gsap, MOTION_OK, REDUCED, ScrollTrigger } from '../motion/gsap';
 import { prepareDescent } from '../motion/intro';
 import { ATMOSPHERES, blendAtmosphere, createAtmosphereState, type AtmosphereState } from './atmosphere';
-import { heightAt } from './field';
-import { smootherstep } from './noise';
+import { HERO_EYE, heightAt, PLAZA } from './field';
 
 type V3 = [number, number, number];
 /** Ground-relative point: x, z and the height above the terrain there. */
@@ -44,6 +48,8 @@ interface Stop {
   hold: (top: number, height: number, vh: number) => [number, number];
   /** Where the subject sits in the viewport, as a fraction of its size from the centre, and a zoom: [x, y, zoom = 1] (+y = up). */
   frame: { wide: Frame; narrow: Frame };
+  /** How far (world units) the camera slides with the pointer: parallax between the plaza's layers. Default 0.5. */
+  parallax?: number;
 }
 
 const center = (top: number, height: number, vh: number): [number, number] => {
@@ -58,7 +64,7 @@ const pinned =
     height > 1.6 * vh ? [top + from * (height - vh), top + to * (height - vh)] : center(top, height, vh);
 
 export const STOPS: Stop[] = [
-  { selector: '.hero', label: 'hero', hold: (_t, _h, vh) => [0, 0.25 * vh], frame: { wide: [0.2, 0, 1.18], narrow: [0, 0.16, 1.15] } },
+  { selector: '.hero', label: 'hero', hold: (_t, _h, vh) => [0, 0.25 * vh], frame: { wide: [0.24, -0.1, 0.95], narrow: [0, 0.16, 1] }, parallax: 2.4 },
   { selector: '.manifesto', label: 'manifesto', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
   { selector: '.team', label: 'team', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
   { selector: '.posts', label: 'posts', hold: pinned(0.25, 0.55), frame: { wide: [0, 0], narrow: [0, 0] } },
@@ -68,9 +74,14 @@ export const STOPS: Stop[] = [
 
 /** Authored in ground-relative terms where possible, so the flight follows the terrain it crosses. */
 export const ROUTE: Control[] = [
-  // 0 hero: level with the serpent's head, looking east-north-east across the open valley
-  { stop: 0, pos: [-36, 55, 17.2], look: [0, 49.5, 0] },
-  { pos: { rel: [-44, 0, 40] }, look: [-86, 78, -62] },
+  // 0 hero: at eye level in the Plaza 9 de Julio, looking east-north-east at the serpent, the monument behind it and
+  // the cerro San Bernardo over the roofs (the painted layers in `./city` face this pose)
+  { stop: 0, pos: [HERO_EYE.x, PLAZA.height + 5, HERO_EYE.z], look: [PLAZA.x, PLAZA.height + 4.8, PLAZA.z] },
+  // climb out forward over the square, still facing the cerro: the near layers slide down and out of the frame
+  { pos: [-20, 32, 4], look: [60, 34, -30] },
+  // then bank round towards the cerros and the valley of the next stop, eyes on the ridges (not up into the sky) while
+  // the painted city slides out at the side
+  { pos: { rel: [-44, 0, 40] }, look: [-86, 54, -62] },
   // 1 manifesto: north-west along the first ridge
   { stop: 1, pos: { rel: [-62, -48, 38] }, look: [-118, 82, -92] },
   { pos: { rel: [-92, -74, 40] }, look: [-150, 80, -100] },
@@ -91,8 +102,11 @@ export const ROUTE: Control[] = [
 const SCRUB = 1;
 /** Minimum scroll distance of a flight between two holds, in viewport heights. */
 const MIN_FLIGHT = 0.4;
-/** Intro: the first pose starts `rise` units higher, `pullBack` × farther and `orbit` rad around the serpent. */
-const DESCENT = { rise: 70, pullBack: 0.6, orbit: 0.5 } as const;
+/**
+ * Intro: the first pose starts `rise` units higher, `pullBack` × farther and `orbit` rad around the serpent, looking
+ * `lookRise` units higher. Kept small, so the painted city is seen face on (from below its roofs) the whole way down.
+ */
+const DESCENT = { rise: 12, pullBack: 0.45, orbit: -0.08, lookRise: 6 } as const;
 
 const up = new Vector3(0, 1, 0);
 
@@ -143,6 +157,12 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
   const lastStop = STOPS.length - 1;
   const posCurve = new CatmullRomCurve3(positions, false, 'centripetal');
   const lookCurve = new CatmullRomCurve3(looks, false, 'centripetal');
+  // Arc-length table with the control points on its divisions, and where each stop lies along it (0..1).
+  const DIVISIONS_PER_CONTROL = 60;
+  posCurve.arcLengthDivisions = lastControl * DIVISIONS_PER_CONTROL;
+  const lengths = posCurve.getLengths();
+  const total = lengths[lengths.length - 1] || 1;
+  const stopU = stopIndex.map((control) => lengths[control * DIVISIONS_PER_CONTROL] / total);
 
   const state: FlightState = { atmosphere: createAtmosphereState(), focus: new Vector3(), stop: 0, progress: 0 };
   const holds: Array<[number, number]> = STOPS.map(() => [0, 0]);
@@ -200,7 +220,7 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
       tl.addLabel(stop.label, holds[i][0]);
       if (i === lastStop) return;
       const duration = Math.max(holds[i + 1][0] - holds[i][1], 1e-3);
-      tl.fromTo(cursor, { s: i }, { s: i + 1, duration, ease: smootherstep, immediateRender: false }, holds[i][1]);
+      tl.fromTo(cursor, { s: i }, { s: i + 1, duration, ease: 'none', immediateRender: false }, holds[i][1]);
     });
     tl.set({}, {}, max); // the timeline spans the whole scroll range: its time is the scroll position in px
 
@@ -295,13 +315,14 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
       } else {
         shownStop = -1;
         if (startDescent) {
-          startDescent(); // first animated frame: the intro descent starts as the canvas fades in
+          startDescent(); // first animated frame: the intro descent starts as the canvas appears
           startDescent = null;
         }
       }
 
-      const control = MathUtils.lerp(stopIndex[from], stopIndex[to], eased);
-      const t = control / lastControl;
+      // even pace: the same arc length of the camera path per unit of stop coordinate; the look follows the same spline
+      // parameter, so both still pass every control point together
+      const t = posCurve.getUtoTmapping(MathUtils.lerp(stopU[from], stopU[to], eased));
       posCurve.getPoint(t, camera.position);
       lookCurve.getPoint(t, state.focus);
       state.stop = from;
@@ -309,7 +330,7 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
 
       blendAtmosphere(state.atmosphere, ATMOSPHERES[from], ATMOSPHERES[to], eased);
 
-      // Intro: start high above the summit and swung round it, then descend onto the stop pose.
+      // Intro: start above the square and pulled back, then crane down and in onto the stop pose.
       const lift = reduced ? 0 : intro.lift;
       if (lift > 0) {
         offset
@@ -318,6 +339,7 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
           .multiplyScalar(1 + lift * DESCENT.pullBack);
         camera.position.copy(state.focus).add(offset);
         camera.position.y += lift * DESCENT.rise;
+        state.focus.y += lift * DESCENT.lookRise;
       }
 
       // Never dip under the ground: soft clamp so the camera glides over ridges instead of scraping them.
@@ -339,7 +361,10 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
       // yaw / pitch of the whole shot, a few degrees at most
       camera.rotateY(-sway.x * 0.035);
       camera.rotateX(-sway.y * 0.02);
-      camera.position.addScaledVector(tmp.set(1, 0, 0).applyQuaternion(camera.quaternion), sway.x * 0.5); // a little parallax with the yaw
+      // and a slide with them: parallax (in the plaza, between the painted layers)
+      const slide = MathUtils.lerp(STOPS[from].parallax ?? 0.5, STOPS[to].parallax ?? 0.5, eased);
+      camera.position.addScaledVector(tmp.set(1, 0, 0).applyQuaternion(camera.quaternion), sway.x * slide);
+      camera.position.y -= sway.y * slide * 0.35;
 
       const layout = wideQuery.matches ? 'wide' : 'narrow';
       const a = STOPS[from].frame[layout];

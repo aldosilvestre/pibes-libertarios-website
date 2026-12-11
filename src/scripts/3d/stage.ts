@@ -10,7 +10,8 @@
  *  - `prefers-reduced-motion`: no loop; static frames, redrawn only when the scene reports a new view
  *  - quality tier → pixel ratio (with a pixel budget), frame cap, post-processing (bloom, MSAA) and shadows; then the
  *    measured interval between rendered frames walks a quality ladder down (and, with hysteresis, back up): pixel
- *    ratio, bloom, shadows, and last an even lower frame cap
+ *    ratio, bloom, shadows, and last an even lower frame cap that draws only while the camera moves or the scene
+ *    reports a reaction still easing (`SceneHandle.animating`), so idle loops rest but the scene still answers input
  *  - resize via ResizeObserver on the canvas, `dispose()` frees geometries, materials, textures and the context
  */
 import {
@@ -57,6 +58,11 @@ export interface SceneHandle {
   };
   /** Bloom strength for the frame about to be drawn (high tier only). */
   bloom?(): number;
+  /**
+   * True while a reaction (to the pointer, the tilt or the scroll) is still easing or new input is waiting. The
+   * on-demand rung draws for it; idle loops (flicker, drift, twinkle) do not count, so a scene at rest costs nothing.
+   */
+  animating?(): boolean;
   /** The stage lowered the quality (1: no post-processing, 2: also no shadows). */
   degrade?(level: number): void;
   /** Release what the scene registered outside the scene graph (listeners, URLs). */
@@ -82,8 +88,9 @@ type Step = readonly [dpr: number, level: number, fps: number];
  * Per tier: pixel budget for the canvas (device pixels) and the quality ladder, best first. Phones start at a 1.25
  * pixel-ratio cap and 30 fps and can go down to 0.7, then to an even 20 fps (steadier than an irregular 24-30);
  * desktops drop pixel ratio first, then bloom, then shadows, then cap at 30 fps. The last rung of both draws only
- * while the scroll flight or the intro moves the camera, so a device that cannot keep up at all keeps the page itself
- * responsive (the idle animation freezes, like the reduced-motion view).
+ * while the scroll flight or the intro moves the camera, or while the scene still eases a reaction to input, so a
+ * device that cannot keep up at all keeps the page itself responsive (the idle animation rests, like the
+ * reduced-motion view, but the serpent still turns to the cursor).
  */
 const TIERS: Record<Tier, { pixels: number; steps: readonly Step[] }> = {
   high: {
@@ -139,6 +146,8 @@ type Debug = Record<
     handle(): SceneHandle | undefined;
     renderNow(): void;
     quality(): Quality;
+    /** Debugging / verification: jump to a rung of the quality ladder (it may still adapt from there). */
+    setStep(step: number): void;
   }
 >;
 const debugRegistry = () => ((window as unknown as { __pl3d?: Debug }).__pl3d ??= {});
@@ -178,8 +187,9 @@ export class Stage {
   private fastFor = 0;
   private upgradedAt = -Infinity;
   private locked = false;
-  /** On-demand rung: camera state of the last drawn frame. */
+  /** On-demand rung: camera state of the last drawn frame, and whether the last tick drew nothing. */
   private drawnView = NaN;
+  private idle = false;
 
   private readonly onTick = (): void => this.tick();
   private readonly onRefresh = (): void => this.onScroll();
@@ -277,6 +287,7 @@ export class Stage {
         frameMs: Math.round(this.average * 10000) / 10,
         locked: this.locked,
       }),
+      setStep: (step) => this.setStep(Math.max(0, Math.min(this.ladder.length - 1, Math.round(step)))),
     };
     this.sync();
   }
@@ -334,12 +345,20 @@ export class Stage {
     this.sinceRender += this.timer.getDelta();
     const cap = Math.abs(this.fps);
     if (cap && this.sinceRender < 1 / cap - 0.004) return;
-    if (this.fps < 0 && !this.viewMoved()) return; // on demand: nothing moved, the last frame stays
+    // On demand: when neither the camera nor a reaction moves, the last frame stays.
+    const moved = this.fps >= 0 || this.viewMoved();
+    if (!moved && !this.handle?.animating?.()) {
+      this.idle = true;
+      return;
+    }
     const interval = this.sinceRender;
     this.sinceRender = 0;
-    this.renderFrame(interval, this.timer.getElapsed());
-    // On demand, the first frame after an idle pause measures the pause, not the device.
-    if (this.fps >= 0 || interval <= ADAPT.maxSample) this.adapt(interval);
+    const resumed = this.idle;
+    this.idle = false;
+    // The first frame after an idle pause advances the scene by one frame, not by the whole pause (no jump)…
+    this.renderFrame(resumed ? Math.min(interval, 1 / cap) : interval, this.timer.getElapsed());
+    // … and it measures the pause, not the device.
+    if (!resumed && (this.fps >= 0 || interval <= ADAPT.maxSample)) this.adapt(interval);
   }
 
   /** True when the scroll flight or the intro descent moved the camera since the last on-demand frame. */
@@ -427,6 +446,7 @@ export class Stage {
     this.fps = fps;
     this.target = 1 / (Math.abs(fps) || 60);
     this.drawnView = NaN;
+    this.idle = false;
     if (level > this.level && level > this.floorLevel) this.handle?.degrade?.(level);
     this.level = level;
     if (level >= 2) this.floorLevel = 2;

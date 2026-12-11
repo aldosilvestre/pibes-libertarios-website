@@ -1,12 +1,89 @@
 ---
-// Hero: headline + black art panel (parallax PL logo, rotating star outline, snake line drawn on scroll).
-// With WebGL the panel becomes a window onto the persistent 3D landscape (src/scripts/3d/): the giant coiled
-// serpent on the summit. The static art stays in the DOM as the fallback and is hidden by `.has-3d`.
+// Hero: the headline on a paper card over the Plaza 9 de Julio of Salta Capital (odd/tasks/threejs-gsap.md S11).
+// The plaza is five painted layers (sky and cerro San Bernardo, Catedral, colonial facades, Cabildo, the square with
+// the Arenales monument) stacked in CSS, so the page opens on it without WebGL or JS and before the 3D world mounts.
+// With motion allowed the layers drift apart a little with the pointer and the scroll; with reduced motion they stay.
+// With WebGL the same images become planes in the 3D scene (src/scripts/3d/city.ts reads `data-tex` / `data-tex-low`)
+// and this composition is wiped away once the 3D plaza is drawn (`.has-3d`, src/styles/world.css).
 // The load intro (curtain in BaseLayout, src/scripts/motion/intro.ts) staggers the copy in; it is never hidden by CSS.
+import { getImage } from 'astro:assets';
 import plLogo from '../assets/brand/pl-logo.png';
+import sky from '../assets/city/city-01-sky-sanbernardo.webp';
+import catedral from '../assets/city/city-02-catedral.webp';
+import cabildo from '../assets/city/city-03-cabildo.webp';
+import facades from '../assets/city/city-04-buildings.webp';
+import square from '../assets/city/city-05-plaza-foreground.webp';
+
+/**
+ * Far to near. `depth`: how strongly the layer drifts with the pointer / scroll (0 = fixed, 1 = the nearest);
+ * `share`: the layer's rendered width as a fraction of the stage (for `sizes`); `priority`: the far and the near
+ * layers make the first picture, the others load lazily.
+ */
+const LAYERS = [
+  { key: 'sky', image: sky, depth: 0.06, share: 1.04, priority: true },
+  { key: 'facades', image: facades, depth: 0.18, share: 0.36, priority: false },
+  { key: 'catedral', image: catedral, depth: 0.22, share: 0.34, priority: false },
+  { key: 'cabildo', image: cabildo, depth: 0.3, share: 0.45, priority: false },
+  { key: 'plaza', image: square, depth: 0.55, share: 0.59, priority: true },
+] as const;
+
+const layers = await Promise.all(
+  LAYERS.map(async ({ key, image, depth, share, priority }) => {
+    // half (phones' 3D tier, small screens) and three-quarter (high-density phones) variants; the original is the full one
+    const [half, threeQuarter] = await Promise.all(
+      [0.5, 0.75].map((k) => getImage({ src: image, width: Math.round(image.width * k), format: 'webp', quality: 80 })),
+    );
+    return {
+      key,
+      depth,
+      priority,
+      width: image.width,
+      height: image.height,
+      full: image.src,
+      half: half.src,
+      srcset: `${half.src} ${half.attributes.width}w, ${threeQuarter.src} ${threeQuarter.attributes.width}w, ${image.src} ${image.width}w`,
+      // phones never fetch the full size (a dense screen still gets the three-quarter one)
+      phoneSrcset: `${half.src} ${half.attributes.width}w, ${threeQuarter.src} ${threeQuarter.attributes.width}w`,
+      // the stage is the viewport's width on wide screens and about two viewport widths on phones (see hero.css)
+      phoneSizes: `${Math.round(share * 192)}vw`,
+      sizes: `${Math.round(share * 100)}vw`,
+    };
+  }),
+);
 ---
 
 <section class="hero" aria-labelledby="hero-title">
+  <div
+    class="hero-plaza"
+    role="img"
+    aria-label="La Plaza 9 de Julio de Salta al atardecer: la Catedral, el Cabildo y el monumento a Arenales, con el cerro San Bernardo detrás"
+  >
+    <div class="plaza-stage">
+      {
+        layers.map((layer) => (
+          <picture>
+            <source media="(max-width: 900px)" srcset={layer.phoneSrcset} sizes={layer.phoneSizes} />
+            <img
+              class={`plaza-layer plaza-${layer.key}`}
+              src={layer.half}
+              srcset={layer.srcset}
+              sizes={layer.sizes}
+              width={layer.width}
+              height={layer.height}
+              alt=""
+              loading={layer.priority ? 'eager' : 'lazy'}
+              fetchpriority={layer.priority ? 'high' : 'low'}
+              decoding="async"
+              data-layer={layer.key}
+              data-depth={layer.depth}
+              data-tex={layer.full}
+              data-tex-low={layer.half}
+            />
+          </picture>
+        ))
+      }
+    </div>
+  </div>
   <div class="hero-copy">
     <p class="tag">Salta · Argentina</p>
     <h1 id="hero-title">No me pises: <span class="hl">la libertad</span> se defiende</h1>
@@ -19,59 +96,59 @@ import plLogo from '../assets/brand/pl-logo.png';
       <a class="btn y-btn" href="#batalla">¿Qué es la batalla cultural?</a>
     </div>
   </div>
-  <div class="hero-art dark">
-    <svg class="star" viewBox="0 0 100 100" aria-hidden="true">
-      <path
-        fill="none"
-        stroke="#FDF111"
-        stroke-opacity=".16"
-        stroke-width=".6"
-        d="M50 6 61 38 95 38 67 58 78 92 50 71 22 92 33 58 5 38 39 38Z"></path>
-    </svg>
+  <div class="hero-art">
     <img
       class="logo-big"
       src={plLogo.src}
       width={plLogo.width}
       height={plLogo.height}
-      fetchpriority="high"
       alt="Logo de Pibes Libertarios: monograma PL atravesado por una serpiente de cascabel"
     />
-    <svg class="snake-draw" viewBox="0 0 700 140" aria-hidden="true" preserveAspectRatio="none">
-      <path
-        class="snake-path"
-        pathLength="1"
-        fill="none"
-        stroke="#FDF111"
-        stroke-width="6"
-        stroke-linecap="round"
-        d="M-10 110 C80 40 160 140 250 90 S420 30 500 90 S640 120 710 60"></path>
-    </svg>
     <span class="stamp">Viva la libertad, carajo</span>
   </div>
 </section>
 
 <script>
-  import { gsap, MOTION_OK } from '../scripts/motion/gsap';
+  import { FINE_POINTER, gsap, MOTION_OK } from '../scripts/motion/gsap';
   import { playIntro } from '../scripts/motion/intro';
 
   playIntro();
 
-  // Static art (the page without WebGL): over the first viewport of scroll the snake line draws itself, the logo
-  // drifts up and shrinks a little and the star turns. Reduced motion keeps the art still (line fully drawn in CSS).
-  const art = document.querySelector<HTMLElement>('.hero-art');
-  const logo = art?.querySelector<HTMLElement>('.logo-big');
-  const star = art?.querySelector<SVGElement>('.star');
+  // Static plaza parallax (the page before / without the 3D plaza). Every offset is set here by GSAP, never by CSS,
+  // and only while motion is allowed: reduced motion (or no JS) leaves the layers exactly where the CSS puts them.
+  const hero = document.querySelector<HTMLElement>('.hero');
+  const layers = gsap.utils.toArray<HTMLElement>('.plaza-layer');
+  const depthOf = (el: HTMLElement) => Number(el.dataset.depth) || 0;
+  const in3d = () => document.documentElement.classList.contains('has-3d');
 
-  if (art && logo && star) {
-    gsap.matchMedia().add(MOTION_OK, () => {
-      gsap
-        .timeline({
-          defaults: { ease: 'none' },
-          scrollTrigger: { start: 0, end: () => innerHeight, scrub: true, invalidateOnRefresh: true },
-        })
-        .fromTo(art, { '--draw': 0.85 }, { '--draw': 0, duration: 0.6 }, 0)
-        .fromTo(logo, { '--ly': '0px', '--ls': 1 }, { '--ly': () => `${-0.15 * innerHeight}px`, '--ls': 0.88, duration: 1 }, 0)
-        .fromTo(star, { '--rot': '0deg' }, { '--rot': () => `${0.08 * innerHeight}deg`, duration: 1 }, 0);
+  if (hero && layers.length) {
+    const mm = gsap.matchMedia();
+    // scroll: while the hero leaves the screen the far layers lag behind the near ones
+    mm.add(MOTION_OK, () => {
+      gsap.to(layers, {
+        yPercent: (_i: number, el: HTMLElement) => ((1 - depthOf(el)) * 0.3 * hero.offsetHeight * 100) / Math.max(1, el.offsetHeight),
+        ease: 'none',
+        scrollTrigger: { trigger: hero, start: 'top top', end: 'bottom top', scrub: true, invalidateOnRefresh: true },
+      });
+    });
+    // pointer: the near layers shift against the cursor more than the far ones (a mouse or a pen only)
+    mm.add(`${MOTION_OK} and ${FINE_POINTER}`, () => {
+      const movers = layers.map((el) => ({
+        reach: depthOf(el),
+        x: gsap.quickTo(el, 'x', { duration: 0.9, ease: 'power3' }),
+        y: gsap.quickTo(el, 'y', { duration: 0.9, ease: 'power3' }),
+      }));
+      const onMove = (event: PointerEvent) => {
+        if (event.pointerType === 'touch' || in3d()) return;
+        const px = event.clientX / innerWidth - 0.5;
+        const py = event.clientY / innerHeight - 0.5;
+        for (const m of movers) {
+          m.x(-px * m.reach * 48);
+          m.y(-py * m.reach * 20);
+        }
+      };
+      addEventListener('pointermove', onMove, { passive: true });
+      return () => removeEventListener('pointermove', onMove);
     });
   }
 </script>
