@@ -1,8 +1,9 @@
 ---
-// Place labels of the 3D journey (odd/tasks/threejs-gsap.md S12, S14): a small chip in the corner that names the place
-// of Salta the camera is flying through: the city, the valles, the quebrada, the camp's fire. Each one slides and wipes
-// in as the camera enters its place and wipes out as it leaves (never a fade), driven by GSAP ScrollTrigger
-// (src/scripts/motion/places.ts); with reduced motion the label simply changes.
+// Place labels of the 3D journey (odd/tasks/threejs-gsap.md S12, S14): a small chip that names the place of Salta the
+// camera is flying through: the city, the valles, the quebrada, the camp's fire. Each one slides and wipes in as the
+// camera enters its place and wipes out as it leaves (never a fade), driven by GSAP ScrollTrigger
+// (src/scripts/motion/places.ts), which also keeps it on a free spot of the screen, off every panel, card, the header
+// and the lion's window; with reduced motion the label simply changes.
 // Decorative (the page's sections carry the content), so it is hidden from assistive tech, and it only shows with the
 // 3D landscape (`.has-3d`, src/styles/sections/places.css): without WebGL or JS there are no places to name.
 const PLACES = [
