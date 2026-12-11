@@ -8,7 +8,8 @@
  *    it stays yellow against the setting sun; plain satin on the phone tier
  *  - placement: computed from the manifesto stop camera on every resize, beside the copy panel on wide screens and in
  *    the strip under it on narrow ones
- *  - motion: rises and turns in with the camera's nearness to the stop, hovers, leans towards the pointer / tilt and
+ *  - motion: rises, grows and turns in with the camera's nearness to the stop (never a fade, S14: it starts as a speck
+ *    under its spot, and the motes fly in from afar growing from specks), hovers, leans towards the pointer / tilt and
  *    with the scroll speed; reduced motion = the finished pose, no hover
  */
 import {
@@ -126,8 +127,9 @@ const MOTE_VERTEX = /* glsl */ `
     vec3 p = mix( aStart, home, g );
     vec4 mv = modelViewMatrix * vec4( p, 1.0 );
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = uPixel * ( 2.0 + aSeed.w * 3.0 ) * clamp( 40.0 / -mv.z, 0.6, 2.5 );
-    vAlpha = g * ( 0.45 + 0.55 * pow( 0.5 + 0.5 * sin( uTime * ( 1.5 + aSeed.y * 3.0 ) + aSeed.x * 40.0 ), 2.0 ) );
+    // no fade (S14): a mote arrives by flying in from afar and growing from a speck to its size
+    gl_PointSize = uPixel * ( 2.0 + aSeed.w * 3.0 ) * clamp( 40.0 / -mv.z, 0.6, 2.5 ) * g;
+    vAlpha = 0.45 + 0.55 * pow( 0.5 + 0.5 * sin( uTime * ( 1.5 + aSeed.y * 3.0 ) + aSeed.x * 40.0 ), 2.0 );
   }
 `;
 const MOTE_FRAGMENT = /* glsl */ `
@@ -152,7 +154,8 @@ export async function createLogoMoment(tier: Tier, envMap: Texture | null): Prom
   geometry.computeBoundingSphere();
   const logoWidth = brand.width / brand.height;
 
-  const glow = { value: 0.3 };
+  // a lit emblem: the glow carries the brand colours against the low sun behind it (and blooms on the high tier)
+  const glow = { value: 0.9 };
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: high ? 0.28 : 0.45,
@@ -223,7 +226,7 @@ export async function createLogoMoment(tier: Tier, envMap: Texture | null): Prom
     layout(camera, pixelRatio) {
       const wide = matchMedia('(min-width: 901px)').matches;
       // wide: in the open sky right of the copy panel; narrow: in the landscape strip under the panel
-      const [x, y, distance, ndcWidth] = wide ? [0.76, 0.3, 46, 0.38] : [0, -0.76, 34, 0.9];
+      const [x, y, distance, ndcWidth] = wide ? [0.74, 0.56, 46, 0.36] : [0, -0.76, 34, 0.9];
       placeInView(base, view, camera, x, y, distance);
       size = (ndcWidth * ndcScale(camera, distance).x) / logoWidth;
       group.position.copy(base);
@@ -245,9 +248,7 @@ export async function createLogoMoment(tier: Tier, envMap: Texture | null): Prom
         -0.32 + (1 - e) ** 2 * 2.6 + input.look.x * input.steer * 0.32 + lean + Math.sin(time * 0.37) * 0.06 * hover,
         0,
       );
-      pivot.scale.setScalar(0.4 + 0.6 * e);
-      // a lit emblem: the glow carries the brand colours against the low sun behind it (and blooms on the high tier)
-      glow.value = 0.35 + 0.55 * e;
+      pivot.scale.setScalar(Math.max(0.001, e));
       moteUniforms.uGather.value = p;
       moteUniforms.uTime.value = time;
     },

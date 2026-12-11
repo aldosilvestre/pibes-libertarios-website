@@ -1,4 +1,4 @@
-/* Lion: pinned panel, yellow circle grows, lion straightens and the copy fades in. Static at ≤900px. */
+/* Lion: pinned panel, yellow circle grows, lion straightens and the copy wipes in. Static at ≤900px. */
 .lion-sec { height: 150vh; position: relative; }
 .lion-pin {
   position: sticky;
@@ -34,9 +34,9 @@
   place-items: center;
 }
 .lion-art { position: relative; }
-.lion-art .lion-mark { width: 78%; transition: opacity 600ms ease; }
-/* The copy is visible by default: the Lion script fades it in with GSAP (hidden start state set by JS only). */
-@media (scripting: none) { .lion-copy { opacity: 1; transform: none; } }
+.lion-art .lion-mark { width: 78%; }
+/* The copy is visible by default: the Lion script wipes it in with GSAP (hidden start state set by JS only). */
+@media (scripting: none) { .lion-copy { opacity: 1; transform: none; clip-path: none; } }
 .lion-copy .hl { background: var(--ink); color: var(--yellow); }
 .lion-copy h2 { font-size: 58px; line-height: .95; letter-spacing: -.035em; text-transform: uppercase; }
 .lion-copy p { font-size: 20px; line-height: 1.6; margin: 26px 0 0; max-width: 540px; }

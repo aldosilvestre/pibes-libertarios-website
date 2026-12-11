@@ -68,7 +68,7 @@ export const STOPS: Stop[] = [
   { selector: '.manifesto', label: 'manifesto', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
   { selector: '.team', label: 'team', hold: center, frame: { wide: [0, 0], narrow: [0, 0] } },
   { selector: '.posts', label: 'posts', hold: pinned(0.25, 0.55), frame: { wide: [0, 0], narrow: [0, 0] } },
-  { selector: '.lion-sec', label: 'lion', hold: pinned(0.08, 0.5), frame: { wide: [-0.2, 0], narrow: [0, 0.2, 0.85] } },
+  { selector: '.lion-sec', label: 'lion', hold: pinned(0.08, 0.5), frame: { wide: [-0.2, 0, 0.92], narrow: [-0.05, 0.2, 1.05] } },
   { selector: '.community', label: 'community', hold: (t, _h, vh) => [t - 0.5 * vh, Infinity], frame: { wide: [0, 0.1, 0.95], narrow: [0, 0.2] } },
 ];
 
@@ -79,14 +79,16 @@ export const ROUTE: Control[] = [
   { stop: 0, pos: [HERO_EYE.x, PLAZA.height + 5, HERO_EYE.z], look: [PLAZA.x, PLAZA.height + 4.8, PLAZA.z] },
   // climb out forward over the square, still facing the cerro: the near layers slide down and out of the frame
   { pos: [-20, 32, 4], look: [60, 34, -30] },
-  // then bank round towards the cerros and the valley of the next stop, eyes on the ridges (not up into the sky) while
-  // the painted city slides out at the side
-  { pos: { rel: [-44, 0, 40] }, look: [-86, 54, -62] },
-  // 1 manifesto: north-west along the first ridge
-  { stop: 1, pos: { rel: [-62, -48, 38] }, look: [-118, 82, -92] },
-  { pos: { rel: [-92, -74, 40] }, look: [-150, 80, -100] },
-  // 2 team: the valley narrows, walls on both sides, sun low on the left
-  { stop: 2, pos: { rel: [-122, -94, 44] }, look: [-180, 84, -104] },
+  // then bank round (through the north, the look never passing near the camera) towards the valles of the next stop,
+  // while the painted city slides out at the side
+  { pos: { rel: [-44, 0, 40] }, look: [-66, 40, -104] },
+  // 1 manifesto: the valles, west-south-west over the green valley floor where the river comes in, its fields,
+  // vineyards and lines of poplars, low hills round it (the quebrada lies ahead, off the right of the picture)
+  { stop: 1, pos: { rel: [-62, -48, 38] }, look: [-126, 33, -20] },
+  { pos: { rel: [-92, -74, 40] }, look: [-150, 36, -46] },
+  // 2 team: further up the valles, where they narrow into the mouth of the quebrada (its red walls on the right);
+  // sun low on the right
+  { stop: 2, pos: { rel: [-122, -94, 44] }, look: [-182, 44, -72] },
   // 3 posts: south-west of the cliff, looking away from it so the carving is a surprise
   { stop: 3, pos: { rel: [-152, -96, 36] }, look: [-212, 78, -112] },
   // swing round to the north and turn to face the wall
@@ -232,6 +234,8 @@ export function createFlight(camera: PerspectiveCamera, options: { reduced: () =
       tl.time(Math.min(Math.max(scrollY, 0), max), true);
     }
     shownStop = -1;
+    // The place labels (src/scripts/motion/places.ts) put the borders between Salta's places on these intervals.
+    document.dispatchEvent(new CustomEvent('pl:flight-holds', { detail: { holds: holds.map(([a, b]) => [a, b] as const) } }));
   }
 
   const mm = gsap.matchMedia();

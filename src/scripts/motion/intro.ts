@@ -4,11 +4,11 @@
  * the Plaza 9 de Julio onto the serpent (`prepareDescent`, called by src/scripts/3d/flight.ts).
  *
  *  - only moves and wipes, no fades (S14): the logo is wiped in if it is still decoding and rides up and out with the
- *    curtain; the descent is one continuous camera move with soft ends
+ *    curtain; the hero copy rises out of a clip wipe; the descent is one continuous camera move with soft ends
  *  - the curtain is in the HTML with `hidden` (BaseLayout). A tiny inline script shows it before the first paint only
  *    when JS runs and motion is allowed, and removes it again after `HARD_CAP` ms unless this module took over in time.
  *    Without JS or with reduced motion there is no intro and the hero is visible at once
- *  - every "from" state (hidden copy, logo scale) is applied here by GSAP, never by CSS
+ *  - every "from" state (clipped copy, logo scale) is applied here by GSAP, never by CSS
  *  - the hero copy is fully visible within `HARD_CAP` ms of the curtain appearing, whatever the network or the 3D do
  *  - any wheel / touch / key / pointer press / scroll finishes the intro (DOM part and camera) right away
  *  - the DOM part never waits for WebGL; `document` gets a `pl:intro-done` event when it ends, so the 3D runtime can
@@ -104,7 +104,7 @@ export function playIntro(): void {
       onComplete: () => {
         running.delete(finish);
         curtain.remove();
-        gsap.set(copy, { clearProps: 'opacity,visibility,transform' });
+        gsap.set(copy, { clearProps: 'clipPath,transform' });
         announceDone();
       },
     });
@@ -115,7 +115,13 @@ export function playIntro(): void {
     }
     if (bar) tl.to(bar, { scaleX: 0, transformOrigin: '100% 50%', duration: 0.3, ease: 'power2.in' }, 0.4);
     tl.to(curtain, { yPercent: -100, duration: 0.55, ease: 'power4.inOut' }, 0.42);
-    tl.from(copy, { autoAlpha: 0, y: 28, duration: 0.5, stagger: 0.08 }, 0.5);
+    // each line of the copy rises out of a slot (a clip wipe that opens downwards while it moves up): no fade (S14)
+    tl.fromTo(
+      copy,
+      { clipPath: 'inset(0% -8% 100% -8%)', y: 28 },
+      { clipPath: 'inset(-12% -8% -12% -8%)', y: 0, duration: 0.5, stagger: 0.08 },
+      0.5,
+    );
     // Whatever time is left until the hard cap, the sequence fits in it (it only ever speeds up).
     const left = (HARD_CAP - (performance.now() - state.t0)) / 1000;
     tl.timeScale(Math.max(1, tl.duration() / Math.max(0.3, left)));

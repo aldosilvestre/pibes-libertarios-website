@@ -1,5 +1,6 @@
 /**
- * Time of day along the flight: golden hour at the summit, a low raking sun at the cliff, blue hour at the camp.
+ * Time of day and air along the flight: golden hour in the city, a golden haze over the green valles, red dust in the
+ * quebrada with a low raking sun at the carved cliff, blue hour at the camp (odd/tasks/threejs-gsap.md S12).
  * Each waypoint carries one `Atmosphere`; the world blends the two neighbours of the camera position,
  * so sky, light, fog and exposure all move together (one source of truth, no drifting lights).
  */
@@ -40,18 +41,21 @@ export const ATMOSPHERES: Atmosphere[] = [
   // 0 hero: golden hour, sun to the left and behind; warm light on the serpent, cool lavender in the shade
   { sunElevation: 2.6, exposure: 0.8, sunColor: 0xffa35c, sunIntensity: 4, hemiSky: 0x8f98d0, hemiGround: 0x6a3f3a, hemiIntensity: 0.85,
     fogColor: 0xd9a2b0, fogDensity: 0.0036, turbidity: 12, rayleigh: 1.2, mie: 0.009, dusk: 0.35, stars: 0, clouds: 0.9, cloudLit: 0xffb783, cloudShade: 0x8a5670, fire: 0, glare: 2.4, bloom: 0.45 },
-  // 1 manifesto: looking towards the sun, so less forward (Mie) scattering keeps the glare off the PL emblem
-  { sunElevation: 2.1, exposure: 0.8, sunColor: 0xff9a52, sunIntensity: 4.2, hemiSky: 0x8a92cf, hemiGround: 0x68403d, hemiIntensity: 0.85,
-    fogColor: 0xd49fb0, fogDensity: 0.0042, turbidity: 12, rayleigh: 1.2, mie: 0.0055, dusk: 0.35, stars: 0, clouds: 0.9, cloudLit: 0xffa874, cloudShade: 0x84506c, fire: 0, glare: 1.2, bloom: 0.45 },
-  // 2 team
-  { sunElevation: 1.7, exposure: 0.82, sunColor: 0xff9248, sunIntensity: 4.6, hemiSky: 0x868ecb, hemiGround: 0x663c40, hemiIntensity: 0.8,
-    fogColor: 0xcf98ab, fogDensity: 0.004, turbidity: 12, rayleigh: 1.2, mie: 0.009, dusk: 0.4, stars: 0, clouds: 0.9, cloudLit: 0xff9a72, cloudShade: 0x7c4a6c, fire: 0, glare: 1.8, bloom: 0.45 },
-  // 3 posts
-  { sunElevation: 1.2, exposure: 0.84, sunColor: 0xff8a44, sunIntensity: 5, hemiSky: 0x838bc8, hemiGround: 0x62383f, hemiIntensity: 0.78,
-    fogColor: 0xcb92a8, fogDensity: 0.0038, turbidity: 12, rayleigh: 1.2, mie: 0.009, dusk: 0.45, stars: 0, clouds: 0.9, cloudLit: 0xff8e72, cloudShade: 0x70446c, fire: 0, glare: 2.2, bloom: 0.5 },
-  // 4 lion: low sun raking across the carved wall
-  { sunElevation: 0.8, exposure: 0.85, sunColor: 0xffa458, sunIntensity: 5.5, hemiSky: 0x8a92d0, hemiGround: 0x5a3a42, hemiIntensity: 0.75,
-    fogColor: 0xc98aa6, fogDensity: 0.0034, turbidity: 12, rayleigh: 1.2, mie: 0.009, dusk: 0.5, stars: 0, clouds: 0.9, cloudLit: 0xff8470, cloudShade: 0x69406e, fire: 0, glare: 2.4, bloom: 0.5 },
+  // 1 manifesto, valles: looking towards the sun, so less forward (Mie) scattering keeps the glare off the PL emblem;
+  // a golden haze over the green valley floor, its bounce light green; the sun a little higher, so it still reaches
+  // the valley floor over the ranges
+  { sunElevation: 9, exposure: 0.8, sunColor: 0xffb06a, sunIntensity: 4.2, hemiSky: 0x8c96cf, hemiGround: 0x56603a, hemiIntensity: 0.88,
+    fogColor: 0xd8b295, fogDensity: 0.0038, turbidity: 11, rayleigh: 1.15, mie: 0.0055, dusk: 0.32, stars: 0, clouds: 0.85, cloudLit: 0xffb07a, cloudShade: 0x8a5a6c, fire: 0, glare: 1.2, bloom: 0.45 },
+  // 2 team, valles
+  { sunElevation: 8, exposure: 0.8, sunColor: 0xffaa62, sunIntensity: 4.4, hemiSky: 0x8a92cc, hemiGround: 0x545a38, hemiIntensity: 0.84,
+    fogColor: 0xd3a990, fogDensity: 0.0038, turbidity: 11, rayleigh: 1.15, mie: 0.009, dusk: 0.36, stars: 0, clouds: 0.88, cloudLit: 0xffa476, cloudShade: 0x80506a, fire: 0, glare: 1.8, bloom: 0.45 },
+  // 3 posts, quebrada: red dust in the air, the canyon walls bounce red light into the shade
+  { sunElevation: 5, exposure: 0.84, sunColor: 0xffa35c, sunIntensity: 4.7, hemiSky: 0x8a8fc6, hemiGround: 0x7a4232, hemiIntensity: 0.8,
+    fogColor: 0xcf9b8a, fogDensity: 0.0036, turbidity: 12, rayleigh: 1.2, mie: 0.009, dusk: 0.42, stars: 0, clouds: 0.9, cloudLit: 0xff9474, cloudShade: 0x70446c, fire: 0, glare: 2.2, bloom: 0.5 },
+  // 4 lion, quebrada: the low golden sun rakes the carved wall from the left (a little higher here, so on the steep
+  // wall the light comes level, never from below); a natural, not orange, golden light and a cool sky fill
+  { sunElevation: 6, exposure: 0.84, sunColor: 0xffc28c, sunIntensity: 4.6, hemiSky: 0x8f9ad2, hemiGround: 0x5f463a, hemiIntensity: 0.82,
+    fogColor: 0xc9988c, fogDensity: 0.0032, turbidity: 11, rayleigh: 1.2, mie: 0.008, dusk: 0.46, stars: 0, clouds: 0.9, cloudLit: 0xff9a78, cloudShade: 0x69406e, fire: 0, glare: 2.2, bloom: 0.4 },
   // 5 community: blue hour, the fire carries the scene
   { sunElevation: -1, exposure: 0.7, sunColor: 0x7d86d8, sunIntensity: 0.35, hemiSky: 0x5e6bb4, hemiGround: 0x2a1c2c, hemiIntensity: 0.9,
     fogColor: 0x5d5486, fogDensity: 0.0075, turbidity: 12, rayleigh: 2, mie: 0.01, dusk: 1, stars: 1, clouds: 0.75, cloudLit: 0xe0708a, cloudShade: 0x2c2650, fire: 1, glare: 2.4, bloom: 0.4 },

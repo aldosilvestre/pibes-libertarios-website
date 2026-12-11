@@ -6,7 +6,10 @@
  *  - fireflies: one `Points` draw call; positions are laid out inside the posts stop camera's view on every resize,
  *    the drift, blink and fade happen in the vertex shader
  *  - constellation: stars sampled along the traced brand outlines (`./brand`) + one `LineSegments` draw call
- *  - nearness to the posts stop fades everything in / out; reduced motion = the finished, still picture
+ *  - nearness to the posts stop brings everything in without a fade (S14, S15: the constellation keeps its look, only
+ *    its entrance is a drawing): the fireflies rise into the view growing from specks, the constellation's lines are
+ *    drawn star to star like a pen stroke and each star grows from a point as the line reaches it; reduced motion = the
+ *    finished, still picture
  */
 import {
   AdditiveBlending,
@@ -37,12 +40,14 @@ const FIREFLY_VERTEX = /* glsl */ `
     vec3 p = position;
     float t = uTime * ( 0.25 + aSeed.x * 0.35 );
     p += vec3( sin( t + aSeed.y * 20.0 ), sin( t * 1.3 + aSeed.z * 17.0 ) * 0.6, cos( t * 0.9 + aSeed.w * 13.0 ) ) * ( 0.6 + aSeed.w );
-    p.y -= ( 1.0 - uShow ) * 3.0;
+    // no fade (S14): they rise out of the grass below the view and grow from specks as the camera arrives
+    float show = clamp( ( uShow - aSeed.w * 0.35 ) / 0.65, 0.0, 1.0 );
+    p.y -= ( 1.0 - show ) * ( 9.0 + aSeed.z * 6.0 );
     vec4 mv = modelViewMatrix * vec4( p, 1.0 );
     gl_Position = projectionMatrix * mv;
     float pulse = pow( max( 0.0, sin( uTime * ( 0.8 + aSeed.y * 1.4 ) + aSeed.z * 40.0 ) ), 3.0 );
-    vAlpha = uShow * ( 0.2 + 0.8 * pulse );
-    gl_PointSize = uPixel * ( 5.0 + aSeed.x * 6.0 ) * clamp( 24.0 / -mv.z, 0.6, 2.4 );
+    vAlpha = 0.2 + 0.8 * pulse; // their own blinking light
+    gl_PointSize = uPixel * ( 5.0 + aSeed.x * 6.0 ) * clamp( 24.0 / -mv.z, 0.6, 2.4 ) * show;
   }
 `;
 const FIREFLY_FRAGMENT = /* glsl */ `
@@ -67,9 +72,10 @@ const STAR_VERTEX = /* glsl */ `
   void main() {
     vec4 mv = modelViewMatrix * vec4( position, 1.0 );
     gl_Position = projectionMatrix * mv;
-    float on = smoothstep( aOrder - 0.06, aOrder, uDraw );
-    vAlpha = on * ( 0.6 + 0.4 * sin( uTime * ( 1.0 + aSeed * 2.5 ) + aSeed * 50.0 ) );
-    gl_PointSize = uPixel * ( 2.0 + aSeed * 3.0 ) * ( 0.6 + 0.4 * on );
+    // a star lights as the drawing line reaches it: it grows from a point to its size (no fade)
+    float on = smoothstep( aOrder - 0.03, aOrder, uDraw );
+    vAlpha = 0.6 + 0.4 * sin( uTime * ( 1.0 + aSeed * 2.5 ) + aSeed * 50.0 );
+    gl_PointSize = uPixel * ( 2.0 + aSeed * 3.0 ) * on;
   }
 `;
 const STAR_FRAGMENT = /* glsl */ `
@@ -83,17 +89,20 @@ const STAR_FRAGMENT = /* glsl */ `
 `;
 const LINE_VERTEX = /* glsl */ `
   attribute float aOrder;
-  uniform float uDraw;
-  varying float vAlpha;
+  varying float vOrder;
   void main() {
     gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
-    vAlpha = smoothstep( aOrder - 0.04, aOrder, uDraw );
+    vOrder = aOrder;
   }
 `;
+// The lines draw themselves: each segment runs from its first star's order to the next one's, and is cut where the
+// drawing has got to (a moving pen, no fade).
 const LINE_FRAGMENT = /* glsl */ `
-  varying float vAlpha;
+  uniform float uDraw;
+  varying float vOrder;
   void main() {
-    gl_FragColor = vec4( vec3( 1.0, 0.86, 0.5 ) * 1.3, 0.55 * vAlpha );
+    if ( vOrder > uDraw ) discard;
+    gl_FragColor = vec4( vec3( 1.0, 0.86, 0.5 ) * 1.3, 0.55 );
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -155,6 +164,7 @@ export async function createPostsMoment(tier: Tier): Promise<Moment> {
     let carry = 0;
     let first: [number, number, number] | null = null;
     let previous: [number, number, number] | null = null;
+    let previousOrder = 0;
     for (let i = 0; i < p.length; i += 2) {
       const ax = p[i];
       const ay = p[i + 1];
@@ -169,9 +179,10 @@ export async function createPostsMoment(tier: Tier): Promise<Moment> {
         starOrder.push(order);
         if (previous) {
           lines.push(...previous, ...star);
-          lineOrder.push(order, order);
+          lineOrder.push(previousOrder, order);
         }
         previous = star;
+        previousOrder = order;
         first ??= star;
       }
       carry = (carry - length) % spacing;
@@ -180,7 +191,7 @@ export async function createPostsMoment(tier: Tier): Promise<Moment> {
     }
     if (first && previous && first !== previous) {
       lines.push(...previous, ...first);
-      lineOrder.push(travelled / total, travelled / total);
+      lineOrder.push(previousOrder, travelled / total);
     }
   }
   const starGeometry = new BufferGeometry();

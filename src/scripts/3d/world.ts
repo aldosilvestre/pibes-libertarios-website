@@ -2,7 +2,8 @@
  * The Salta flight: terrain, physical sky, fog and light, plus the stops the page flies to (the serpent coiled in the
  * Plaza 9 de Julio among the painted city, PL emblem at the manifesto, fireflies and a constellation at the posts, lion
  * carved in the rock, campfire of the community). Everything is procedural except the plaza's painted layers, which
- * reuse the static hero's images (`./city`).
+ * reuse the static hero's images (`./city`). On the way the land changes place by place (S12): the city, the green valles
+ * with their fields, poplars and river (`./valley`), the red quebrada with its eroded towers (`./quebrada`), the camp.
  *
  * Build order matters for the first impression: the heavy generators are awaited one by one with a yield
  * in between, so the main thread keeps painting the static page while the world is assembled.
@@ -26,10 +27,12 @@ import { createLogoMoment, type MomentFrame } from './moments/logo';
 import { syncSceneUniforms } from './moments/shared';
 import { skyEnvironment } from './moments/textures';
 import { stopView } from './moments/view';
+import { createQuebrada } from './quebrada';
 import { createScatter } from './scatter';
 import { createSky } from './sky';
 import type { SceneFactory, SceneHandle } from './stage';
 import { createTerrain } from './terrain';
+import { createValley } from './valley';
 
 const FOV = 36;
 const SHADOW_HALF = 26; // half-size of the sun shadow window around the focus (world units)
@@ -53,7 +56,7 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
   scene.add(sky.group);
   await yieldToBrowser();
 
-  const terrain = createTerrain(ctx.tier);
+  const terrain = await createTerrain(ctx.tier);
   scene.add(terrain);
   await yieldToBrowser();
 
@@ -71,8 +74,14 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
   scene.add(logo.group, posts.group);
   await yieldToBrowser();
 
-  // Stop 2: the lion relief on the cliff.
-  const lion = await createLionStop(ctx.tier);
+  // The valles (poplars, the river) and the quebrada (eroded towers) along the way.
+  scene.add(createValley(ctx.tier));
+  await yieldToBrowser();
+  scene.add(createQuebrada(ctx.tier));
+  await yieldToBrowser();
+
+  // Stop 4: the lion carved in the quebrada's cliff.
+  const lion = await createLionStop(ctx.tier, Math.min(high ? 8 : 2, anisotropy));
   scene.add(lion.mesh);
   await yieldToBrowser();
 
@@ -164,7 +173,10 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
       logo.update(frame);
       posts.update(frame);
       lion.update(frame);
-      camp.setFire(a.fire, t);
+      // the fire always burns: it comes into view with the camera, never fades in (S14); from afar the evening air
+      // (the fog's own law) dims its glow like everything else that far away
+      const away = a.fogDensity * camera.position.distanceTo(camp.group.position);
+      camp.setFire(1, t, Math.exp(-away * away));
       camp.update(frame);
       sky.update(camera, a, t);
       city.update(camera, a, ctx.reduced);
@@ -173,7 +185,8 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
         sun.castShadow = a.sunIntensity > 0.8;
         placeSun();
       } else {
-        sun.position.copy(lightDirection).multiplyScalar(150);
+        // relative to the target, wherever `placeSun` left it before the shadows were dropped
+        sun.position.copy(sun.target.position).addScaledVector(lightDirection, 150);
       }
       return true;
     },
@@ -199,6 +212,7 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
       input.dispose();
       serpent.dispose();
       city.dispose();
+      lion.dispose();
       environment?.dispose();
     },
   };

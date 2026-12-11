@@ -1,6 +1,8 @@
 /**
  * Section entrances (S3): titles split into words that rise into place, highlights that sweep in like a marker, and
- * staggered fade-ups for the copy and cards.
+ * staggered reveals for the copy and cards. No opacity fades (S14): everything rises out of a clip wipe (a clip-path
+ * that opens downwards while the element moves up; it reaches a little past the box, so hard shadows and accents are
+ * never cut, and it is cleared when the element lands).
  *
  * S9 rules: the stylesheet never hides anything; every hidden "from" state below is set by JS inside `whenMotion`, so
  * without JS the page is complete and with reduced motion `gsap.matchMedia()` never runs (or reverts) the setup and
@@ -11,6 +13,9 @@ import { watchLayout } from './refresh';
 
 export const EASE_OUT = 'power3.out';
 const WORD_STAGGER = 0.06;
+/** Clip of a hidden element (nothing shows) and of a landed one (a margin past the box: shadows, accents). */
+const CLIPPED = 'inset(0% -12% 100% -12%)';
+const OPEN = 'inset(-12% -12% -12% -12%)';
 
 type Setup = (context: gsap.Context) => void | (() => void);
 
@@ -34,7 +39,7 @@ type Targets = Element | null | undefined | Iterable<Element>;
 export function handBack(...targets: Targets[]): () => void {
   const els = targets.flatMap((t) => (!t ? [] : t instanceof Element ? [t] : [...t]));
   return () => {
-    if (els.length) gsap.set(els, { clearProps: 'transform,opacity' });
+    if (els.length) gsap.set(els, { clearProps: 'transform,opacity,clipPath' });
   };
 }
 
@@ -46,9 +51,10 @@ export function handBack(...targets: Targets[]): () => void {
 export function wordsIn(title: HTMLElement): gsap.core.Timeline {
   const split = SplitText.create(title, { type: 'words', wordsClass: 'split-word' });
   const tl = gsap.timeline();
-  tl.from(
+  tl.fromTo(
     split.words,
-    { yPercent: 55, opacity: 0, duration: 0.8, ease: EASE_OUT, stagger: WORD_STAGGER, clearProps: 'transform,opacity' },
+    { yPercent: 55, clipPath: CLIPPED },
+    { yPercent: 0, clipPath: OPEN, duration: 0.8, ease: EASE_OUT, stagger: WORD_STAGGER, clearProps: 'transform,clipPath' },
     0,
   );
   for (const hl of title.querySelectorAll<HTMLElement>('.hl')) {
@@ -75,17 +81,14 @@ export function wordsIn(title: HTMLElement): gsap.core.Timeline {
   return tl;
 }
 
-/** Items fade up one after the other; `clearProps` hands transform/opacity back to the stylesheet once they land. */
+/** Items rise out of a clip wipe one after the other; `clearProps` hands transform/clip back to the stylesheet once they land. */
 export function itemsIn(items: gsap.TweenTarget, vars: gsap.TweenVars = {}): gsap.core.Tween {
-  return gsap.from(items, {
-    y: 24,
-    opacity: 0,
-    duration: 0.7,
-    ease: EASE_OUT,
-    stagger: 0.08,
-    clearProps: 'transform,opacity',
-    ...vars,
-  });
+  const { x = 0, y = 24, ...rest } = vars;
+  return gsap.fromTo(
+    items,
+    { x, y, clipPath: CLIPPED },
+    { x: 0, y: 0, clipPath: OPEN, duration: 0.7, ease: EASE_OUT, stagger: 0.08, clearProps: 'transform,clipPath', ...rest },
+  );
 }
 
 type Maybe = Element | null | undefined;
@@ -95,7 +98,7 @@ interface HeadParts {
   /** Small elements above the title (eyebrow tags): they slide in first. */
   lead?: Maybe[];
   title?: HTMLElement | null;
-  /** Elements after the title (paragraphs, notes, dots…): they fade up while the last words land. */
+  /** Elements after the title (paragraphs, notes, dots…): they rise in while the last words land. */
   rest?: Maybe[];
 }
 
@@ -136,21 +139,21 @@ interface BatchOptions {
  */
 export function batchIn(items: Element[], context: gsap.Context, { start = 'top 90%', y = 32, x = 0, stagger = 0.08 }: BatchOptions = {}): void {
   if (!items.length) return;
-  gsap.set(items, { opacity: 0, y, x });
+  gsap.set(items, { clipPath: CLIPPED, y, x });
   ScrollTrigger.batch(items, {
     start,
     once: true,
     onEnter: (batch) =>
       context.add(() =>
         gsap.to(batch, {
-          opacity: 1,
+          clipPath: OPEN,
           y: 0,
           x: 0,
           duration: 0.7,
           ease: EASE_OUT,
           stagger,
           overwrite: true,
-          clearProps: 'transform,opacity',
+          clearProps: 'transform,clipPath',
         }),
       ),
   });

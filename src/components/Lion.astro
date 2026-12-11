@@ -1,8 +1,9 @@
 ---
-// Lion: pinned panel where a yellow circle grows, the lion straightens and the copy fades in.
-// With WebGL (`.has-3d`) the lion is the relief carved in the cliff of the persistent 3D scene
+// Lion: pinned panel where a yellow circle grows, the lion straightens and the copy wipes in.
+// With WebGL (`.has-3d`) the lion is the relief carved in the quebrada's cliff of the persistent 3D scene
 // (src/scripts/3d/lion-scene.ts): `.lion-art` becomes a spacer, the circle is hidden and the copy is a panel that
-// fades in while the camera holds on the carving. The CSS lion mark stays in the DOM (static fallback, alt text).
+// wipes in (a clip that opens from its left edge while it slides up, never an opacity fade: S14) while the camera
+// holds on the carving. The CSS lion mark stays in the DOM (static fallback, alt text).
 ---
 
 <section class="lion-sec" aria-labelledby="lion-title">
@@ -25,7 +26,7 @@
 
 <script>
   // GSAP ScrollTrigger. Pinned layout (>900px): the section's scroll progress grows the circle, straightens the lion
-  // and fades the copy panel in (with 3D: only while the camera holds on the carving); the title words rise the first
+  // and wipes the copy panel in (with 3D: only while the camera holds on the carving); the title words rise the first
   // time the panel shows. Stacked layout (≤900px): the copy simply enters once. Reduced motion / no JS: static and
   // visible (the stylesheet never hides the copy).
   import { gsap, MOTION_OK, ScrollTrigger } from '../scripts/motion/gsap';
@@ -49,8 +50,11 @@
 
     whenMotion(() => {
       const words = copyIn().pause();
-      const setOpacity = gsap.quickSetter(copy, 'opacity') as (v: number) => void;
       const setY = gsap.quickSetter(copy, 'y', 'px') as (v: number) => void;
+      // the panel is uncovered from its left edge (its hard shadow included: the clip reaches 16px past the box)
+      const setShown = (shown: number) => {
+        copy.style.clipPath = shown >= 0.999 ? 'none' : `inset(-16px calc(${((1 - shown) * 100).toFixed(2)}% - ${(shown * 16).toFixed(1)}px) -16px -16px)`;
+      };
       const apply = (p: number) => {
         const l = clamp(p * 1.35);
         bg.style.setProperty('--c', `${5 + l * 110}%`);
@@ -60,7 +64,7 @@
         const shown = root.classList.contains('has-3d')
           ? clamp((p - 0.07) * 9) * clamp((0.72 - p) * 9)
           : clamp((l - 0.45) * 2.5);
-        setOpacity(shown);
+        setShown(shown);
         setY((1 - shown) * 50);
         if (shown > 0.02 && words.progress() === 0 && !words.isActive()) words.play();
       };

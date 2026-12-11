@@ -8,11 +8,11 @@
  * Marquee, support and footer stay opaque on purpose: they are the page's solid "bars" and the end card.
  */
 
-/* Section backgrounds turn transparent over the canvas once it is drawn (the hero has its own wipe, below). */
-.hero-copy, .m-panel, .team-head, .posts-head, .lion-copy, .c-head {
-  transition: background-color 900ms ease, box-shadow 900ms ease;
-}
-.team, .posts, .lion-pin, .community { transition: background-color 900ms ease; }
+/* Section backgrounds turn transparent over the canvas once it is drawn, at once: no crossfade (S14). The hero has its
+   own wipe (below); the canvas never fades either (base.css would). */
+.stage-canvas,
+.hero-copy, .m-panel, .team-head, .posts-head, .lion-copy, .c-head,
+.team, .posts, .lion-pin, .community { transition: none; }
 
 html.has-3d {
   --panel: rgba(255, 255, 255, .96);
@@ -121,6 +121,5 @@ html.has-3d {
 
 /* Reduced motion: the camera cuts between stops, so the long pinned sections are not needed. */
 @media (prefers-reduced-motion: reduce) {
-  .has-3d .lion-copy { opacity: 1; transform: none; }
-  .has-3d .hero-copy, .has-3d .m-panel, .has-3d .team-head, .has-3d .posts-head, .has-3d .lion-copy, .has-3d .c-head { transition: none; }
+  .has-3d .lion-copy { opacity: 1; transform: none; clip-path: none; }
 }

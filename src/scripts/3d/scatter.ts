@@ -27,7 +27,7 @@ import {
   type Material,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAMP, CLIFF, cityWeight, heightAt } from './field';
+import { CAMP, CLIFF, cityWeight, heightAt, river, RIVER_WIDTH, zonesAt, type Zones } from './field';
 import { SCENE_PARS, sceneUniforms } from './moments/shared';
 import { createNoise, createRandom } from './noise';
 import type { Tier } from './runtime';
@@ -180,8 +180,12 @@ export function createScatter(tier: Tier): Group {
   const scrubCount = high ? 640 : 240;
   const scrub = new InstancedMesh(scrubGeometry(2, high ? 1 : 0, 17), new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), scrubCount);
 
-  /** Random spot on gentle, low ground that keeps clear of the places the camera lingers. */
-  const spot = (maxHeight: number): { x: number; y: number; z: number } => {
+  const zones: Zones = { city: 0, valley: 0, quebrada: 0, camp: 0 };
+  /**
+   * Random spot on gentle, low ground that keeps clear of the places the camera lingers, the river and the valles'
+   * fields (the flat floor there is farmland). `valley` = the spot's share of the valles (for the scrub's colour).
+   */
+  const spot = (maxHeight: number): { x: number; y: number; z: number; valley: number } => {
     for (let tries = 0; tries < 40; tries++) {
       const x = -300 + random() * 380;
       const z = -340 + random() * 420;
@@ -189,15 +193,21 @@ export function createScatter(tier: Tier): Group {
       const slope = Math.hypot(heightAt(x + 2, z) - y, heightAt(x, z + 2) - y) / 2;
       const inCity = cityWeight(x, z) > 0.02; // the paved square and the painted city round it
       const nearCamp = Math.hypot(x - CAMP.x, z - CAMP.z) < 7;
-      const nearCliff = Math.hypot((x - CLIFF.x - 12) * 0.8, z - CLIFF.z) < 38;
-      if (y < maxHeight && slope < 0.5 && !inCity && !nearCamp && !nearCliff) return { x, y, z };
+      const nearCliff = x > CLIFF.x - 40 && x < CLIFF.x + 30 && Math.abs(z - CLIFF.z) < 34; // the carving and its view
+      if (y >= maxHeight || slope >= 0.5 || inCity || nearCamp || nearCliff) continue;
+      if (river(x, z).dist < RIVER_WIDTH + 3) continue;
+      zonesAt(x, z, zones);
+      if (zones.valley > 0.5 && y < 11 && slope < 0.18) continue; // fields
+      return { x, y, z, valley: zones.valley };
     }
-    return { x: 0, y: -50, z: 0 }; // hidden below the terrain
+    return { x: 0, y: -50, z: 0, valley: 0 }; // hidden below the terrain
   };
 
   for (const mesh of cacti) {
     for (let i = 0; i < mesh.count; i++) {
-      const { x, y, z } = spot(30);
+      let { x, y, z, valley } = spot(30);
+      // cardones belong to the dry hills and the quebrada: few in the green valles
+      for (let again = 0; again < 3 && valley > 0.6 && random() < 0.75; again++) ({ x, y, z, valley } = spot(30));
       dummy.position.set(x, y - 0.15, z);
       dummy.rotation.set((random() - 0.5) * 0.1, random() * Math.PI * 2, (random() - 0.5) * 0.1);
       dummy.scale.setScalar(0.7 + random() * 0.9);
@@ -209,13 +219,14 @@ export function createScatter(tier: Tier): Group {
     group.add(mesh);
   }
   for (let i = 0; i < scrubCount; i++) {
-    const { x, y, z } = spot(44);
+    const { x, y, z, valley } = spot(44);
     dummy.position.set(x, y - 0.1, z);
     dummy.rotation.set(0, random() * Math.PI * 2, 0);
     dummy.scale.set(0.6 + random() * 1.3, 0.6 + random() * 1.1, 0.6 + random() * 1.3);
     dummy.updateMatrix();
     scrub.setMatrixAt(i, dummy.matrix);
-    scrub.setColorAt(i, color.setHSL(0.15 + random() * 0.1, 0.3 + random() * 0.2, 0.2 + random() * 0.12));
+    // dry olive scrub; greener in the valles
+    scrub.setColorAt(i, color.setHSL(0.15 + random() * 0.1 + valley * 0.06, 0.3 + random() * 0.2, 0.2 + random() * 0.12));
   }
   scrub.castShadow = false;
   group.add(scrub);

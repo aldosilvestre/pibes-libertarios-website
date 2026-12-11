@@ -255,7 +255,10 @@ function createFlag(texture: CanvasTexture, high: boolean): { group: Group; unif
   return { group, uniforms };
 }
 
-export async function createCampStop(tier: Tier, maxAnisotropy: number): Promise<StopObject & { light: PointLight; setFire(amount: number, time: number): void }> {
+export async function createCampStop(
+  tier: Tier,
+  maxAnisotropy: number,
+): Promise<StopObject & { light: PointLight; setFire(amount: number, time: number, haze?: number): void }> {
   const high = tier === 'high';
   const base = heightAt(CAMP.x, CAMP.z);
   const group = new Group();
@@ -381,16 +384,21 @@ export async function createCampStop(tier: Tier, maxAnisotropy: number): Promise
 
   const flameUniforms = [flames, sparks, smoke].filter(Boolean).map((m) => (m as Mesh).material as ShaderMaterial);
   let fire = 0;
-  const setFire = (amount: number, time: number) => {
+  /**
+   * `haze`: how much of the fire's glow reaches the camera through the evening air (the scene's fog, which the
+   * additive sprites do not get from three): seen from afar the fire is a faint spark, close by its full blaze.
+   */
+  const setFire = (amount: number, time: number, haze = 1) => {
     fire = amount;
     const flicker = 0.84 + 0.1 * Math.sin(time * 9.1) + 0.06 * Math.sin(time * 15.7 + 1.3);
     light.intensity = amount * 150 * flicker;
-    (halo.material as ShaderMaterial).uniforms.uStrength.value = amount * (0.85 + 0.15 * flicker);
-    for (const material of flameUniforms) material.uniforms.uStrength.value = amount;
-    (glow.material as ShaderMaterial).uniforms.uStrength.value = amount * flicker;
+    const seen = amount * haze;
+    (halo.material as ShaderMaterial).uniforms.uStrength.value = seen * (0.85 + 0.15 * flicker);
+    for (const material of flameUniforms) material.uniforms.uStrength.value = seen;
+    (glow.material as ShaderMaterial).uniforms.uStrength.value = seen * flicker;
     (embers.material as MeshStandardMaterial).emissiveIntensity = amount * (1.2 + 0.6 * flicker);
     emberUniforms.uFire.value = amount * flicker;
-    particles.visible = amount > 0.01; // the light stays in the scene (intensity 0): toggling lights would recompile every material
+    particles.visible = seen > 0.01; // the light stays in the scene (intensity 0): toggling lights would recompile every material
   };
 
   return {
