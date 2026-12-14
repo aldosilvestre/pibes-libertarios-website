@@ -4,8 +4,8 @@
  * ⚠️ EJEMPLO / PLACEHOLDER: every member below is an EXAMPLE, not a real person.
  * Replace name, initials, role and quote with real people who agreed to appear,
  * optionally add `photo` (a file under `public/`, e.g. `team/juan.jpg`) and set
- * `example: false`. While any member has `example: true` the section keeps the
- * "Integrantes de ejemplo…" note and each card shows the "Ejemplo" flag.
+ * `example: false`. While a member has `example: true` its card shows the
+ * "Ejemplo" flag.
  */
 export interface Member {
   name: string;
