@@ -1,7 +1,8 @@
 /**
  * Loading state of the 3D world (odd/tasks/mobile-polish.md S1, S1b), shared by the runtime that builds it
- * (`./runtime`, `./stage`, `./world`) and the page that shows it: the load curtain (src/scripts/motion/intro.ts) and
- * the hero's loading state (src/components/Hero.astro). Part of the normal page bundle: it never imports three.js.
+ * (`./runtime`, `./stage`, `./world`) and the page that shows it: the hero's loading state (src/components/Hero.astro)
+ * and the load curtain (src/scripts/motion/intro.ts), which no longer waits for it (odd/tasks/load-time.md S2) but
+ * uncovers a world that mounts under it at once. Part of the normal page bundle: it never imports three.js.
  *
  *  - phase: 'idle' (not decided yet), 'loading' (WebGL is there and the world is on its way), 'ready' (mounted, the
  *    page has `.has-3d`), 'off' (no WebGL, a failure, a lost context or a stalled build: the static page)
@@ -9,8 +10,9 @@
  *  - `<html>` has `.world-on` while the world is loading or mounted: the hero then shows its loading state instead of
  *    the painted plaza (src/styles/world.css), so the page never shows a picture that the 3D one replaces moments later.
  *    The inline script in BaseLayout sets it before the first paint when the browser has WebGL 2 at all, and drops it
- *    again after a grace time unless the runtime claimed it (`__plIntro.world`): a page whose scripts never run keeps
- *    the painted plaza
+ *    again at DOMContentLoaded (the page's module scripts have all run by then) unless the runtime claimed it
+ *    (`__plIntro.world`): a page whose scripts never run keeps the painted plaza
+ *  - `pageFonts`: the page's own font families, which the curtain waits for and the world's downloads let go first
  */
 export type WorldPhase = 'idle' | 'loading' | 'ready' | 'off';
 
@@ -27,6 +29,20 @@ export interface BootState {
   owned: boolean;
   /** Set once the runtime has decided about the world; the inline fail-safe then leaves `.world-on` alone. */
   world: boolean;
+}
+
+/** The page's font families (src/styles/fonts.css), both used on the first screen (hero headline and copy). */
+const PAGE_FONTS = ['700 1em Montserrat', '400 1em "Montserrat Text"'];
+
+/**
+ * Resolves once the page's own fonts are loaded (or failed), `cap` ms from now at the latest. Asks for them by name, so
+ * it does not depend on a layout having requested them yet (`document.fonts.ready` alone could resolve too early).
+ */
+export function pageFonts(cap: number): Promise<void> {
+  const fonts = document.fonts
+    ? Promise.all(PAGE_FONTS.map((font) => document.fonts.load(font).catch(() => undefined)))
+    : Promise.resolve();
+  return Promise.race([fonts.then(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, cap)))]);
 }
 
 declare global {

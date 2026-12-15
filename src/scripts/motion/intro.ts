@@ -1,34 +1,39 @@
 /**
- * Cinematic load intro (odd/tasks/threejs-gsap.md S5, S14), which is also the loading screen of the 3D world
- * (odd/tasks/mobile-polish.md S1, S1b): the PL logo on an ink curtain over a yellow bar. The curtain lifts, the hero
- * copy comes in staggered and the camera cranes down into the Plaza 9 de Julio onto the serpent (`prepareDescent`,
- * called by src/scripts/3d/flight.ts).
+ * Cinematic load intro (odd/tasks/threejs-gsap.md S5, S14): the PL logo on an ink curtain over a yellow bar. The
+ * curtain lifts as soon as the page under it is ready, the hero copy comes in staggered and, once the 3D world is
+ * drawn, the camera cranes down into the Plaza 9 de Julio onto the serpent (`prepareDescent`, called by
+ * src/scripts/3d/flight.ts).
  *
- *  - with WebGL the curtain stays up while the 3D world loads: the bar is the world's real progress (the runtime,
- *    stage and world build steps, src/scripts/3d/loading.ts) and a short "Cargando…" line counts it. Once the world
- *    has mounted the curtain leaves with its move/wipe and the descent starts as it lifts, so the first thing seen
- *    under it is the 3D plaza (never the painted one that the 3D replaces)
- *  - escapes: the curtain waits at most `CURTAIN_CAP` ms, it leaves at once when the world is off (no WebGL after all,
- *    an error, a lost context or a stalled build: the painted plaza shows) and any wheel / touch / key / pointer press
- *    / scroll lifts it right away. A world still loading then shows the loading state in the hero's picture area
- *    instead (src/components/Hero.astro), so the hero is never blank
- *  - without WebGL it is the short intro it always was: the hero copy is fully visible within `HARD_CAP` ms
+ *  - the curtain never waits for the 3D world (odd/tasks/load-time.md S2): it leaves once the static page is ready (the
+ *    document parsed, both font families loaded, the logo decoded) or `READY_CAP` ms after it appeared, and the hero
+ *    copy is fully in `HARD_CAP` ms after it appeared at the latest (the sequence speeds up to fit). The bar fills
+ *    while it waits
+ *  - a 3D world still loading then shows its loading state in the hero's picture area (PL logo + real progress,
+ *    src/components/Hero.astro) and comes in with the hero's wipe once it is drawn (src/styles/world.css). A world that
+ *    mounts while the curtain still covers the page is uncovered at once (its wipe happens out of sight)
+ *  - camera descent: it plays when the 3D world appears (or as the curtain lifts, if the world was there first) as long
+ *    as motion is allowed, the page is still at its top and the reader has not acted yet: any wheel / touch / key /
+ *    pointer press / scroll from the first paint on cancels it, until `DESCENT_WINDOW`. The camera then starts on the
+ *    hero pose. The same input while the curtain is up ends the curtain at once
  *  - only moves and wipes, no fades (S14): the logo is wiped in if it is still decoding and rides up and out with the
  *    curtain; the bar wipes out; the hero copy rises out of a clip wipe; the descent is one continuous camera move
  *  - the curtain is in the HTML with `hidden` (BaseLayout). A tiny inline script shows it before the first paint only
- *    when JS runs and motion is allowed, and removes it again after a grace time unless this module took over.
- *    Without JS or with reduced motion there is no intro and the hero is visible at once
+ *    when JS runs and motion is allowed. It slides away by itself `AUTO_LEAVE` ms after it appeared (a CSS animation,
+ *    hero.css, run by the compositor even while late page scripts keep the main thread busy) unless this module takes
+ *    it over before that (a module that runs too late leaves it to the CSS). Without JS or with reduced motion there
+ *    is no intro and the hero is visible at once
  *  - every "from" state (clipped copy, logo scale) is applied here by GSAP, never by CSS
- *  - `document` gets a `pl:intro-done` event when the curtain is gone
+ *  - `document` gets a `pl:intro-done` event when the curtain is gone (or left to its own CSS exit)
  */
-import { onWorldStatus, withoutHeroWipe, worldStatus, type WorldStatus } from '../3d/loading';
-import { hasWebGL } from '../3d/runtime';
+import { onWorldStatus, pageFonts, withoutHeroWipe } from '../3d/loading';
 import { gsap, motionOK } from './gsap';
 
-/** Without WebGL: the hero copy is fully visible this long (ms) after the curtain appeared, at the latest. */
-export const HARD_CAP = 1200;
-/** With WebGL: the curtain waits for the 3D world this long (ms since it appeared), at the most. */
-export const CURTAIN_CAP = 10000;
+/** The curtain starts to leave this long (ms) after it appeared at the latest, the page ready or not. */
+export const READY_CAP = 1200;
+/** The curtain's own CSS exit starts this long (ms) after it appeared (hero.css `.intro-curtain`: keep both in step). */
+const AUTO_LEAVE = 1200;
+/** The hero copy is fully visible this long (ms) after the curtain appeared, at the latest. */
+export const HARD_CAP = 2200;
 /** The camera descent only plays if the world is ready this soon (ms since navigation) and the user has not acted. */
 const DESCENT_WINDOW = 20000;
 const SKIP_EVENTS = ['wheel', 'touchstart', 'keydown', 'pointerdown', 'scroll'] as const;
@@ -77,47 +82,62 @@ function announceDone(): void {
   document.dispatchEvent(new Event('pl:intro-done'));
 }
 
-/** DOM part of the intro: logo, curtain (with the world's progress), staggered hero copy. A no-op without the curtain. */
+/** The static page under the curtain is ready: its fonts loaded and the logo decoded (failures count as done). */
+function pageReady(logo: HTMLImageElement | null, cap: number): Promise<unknown> {
+  const decoded = logo && !(logo.complete && logo.naturalWidth > 0) ? logo.decode().catch(() => undefined) : undefined;
+  const capped = new Promise((resolve) => setTimeout(resolve, Math.max(0, cap)));
+  return Promise.race([Promise.all([pageFonts(cap), decoded]), capped]);
+}
+
+/** DOM part of the intro: logo, curtain, staggered hero copy. A no-op without the curtain. */
 export function playIntro(): void {
   const curtain = document.querySelector<HTMLElement>('.intro-curtain');
   const state = window.__plIntro;
   const copy = gsap.utils.toArray<HTMLElement>('.hero-copy > *');
   const elapsed = state ? performance.now() - state.t0 : Infinity;
-  // The 3D world is on its way (or already there): the curtain is its loading screen.
-  const waiting = hasWebGL() && worldStatus().phase !== 'off';
+  // From the first paint on, any input cancels the camera descent (and ends the curtain, if this module drives it).
+  if (motionOK() && scrollY === 0 && !location.hash) arm();
 
-  // No curtain shown (no intro wanted), or too late for it: show the page as it is.
-  const late = waiting ? elapsed > CURTAIN_CAP - 500 : elapsed > HARD_CAP - 350;
-  if (!curtain || curtain.hidden || !state || !motionOK() || scrollY > 0 || late) {
-    curtain?.remove();
+  // No curtain shown (no intro wanted), or too late to take it over: its own CSS exit is (nearly) under way.
+  if (!curtain || curtain.hidden || !state || elapsed > AUTO_LEAVE - 250) {
+    announceDone();
+    return;
+  }
+  if (!motionOK() || scrollY > 0) {
+    curtain.remove();
     announceDone();
     return;
   }
   state.owned = true;
+  curtain.style.animation = 'none'; // the exit is this module's from now on
   gateOpen = false;
-  arm();
 
   const logo = curtain.querySelector('img');
   const bar = curtain.querySelector<HTMLElement>('.intro-bar');
   const fill = curtain.querySelector<HTMLElement>('.intro-fill');
-  const status = curtain.querySelector<HTMLElement>('.intro-status');
-  const percent = curtain.querySelector<HTMLElement>('.intro-pct');
   const logoShown = !logo || (logo.complete && logo.naturalWidth > 0);
   const HIDDEN = 'inset(0% 0% 100% 0%)';
   const SHOWN = 'inset(0% 0% 0% 0%)';
   if (logo && !logoShown) gsap.set(logo, { clipPath: HIDDEN });
 
-  let unsubscribe = () => {};
-  let capTimer = 0;
+  // A 3D world drawn while the curtain still covers the page: the hero's wipe to it happens out of sight, so the
+  // curtain uncovers the 3D plaza at once (and the descent starts as it lifts).
+  let offWorld: (() => void) | null = onWorldStatus(({ phase }) => {
+    if (phase === 'ready') withoutHeroWipe(() => {});
+  });
+  const stopWatchingWorld = () => {
+    offWorld?.();
+    offWorld = null;
+  };
+
   let tl: ReturnType<typeof gsap.timeline> | undefined;
   const play = (): ReturnType<typeof gsap.timeline> => {
     if (tl) return tl;
-    unsubscribe();
-    clearTimeout(capTimer);
     tl = gsap.timeline({
       defaults: { ease: 'power3.out' },
       onComplete: () => {
         running.delete(finish);
+        stopWatchingWorld();
         curtain.remove();
         gsap.set(copy, { clearProps: 'clipPath,transform' });
         openGate();
@@ -129,9 +149,9 @@ export function playIntro(): void {
       tl.fromTo(logo, { clipPath: logoShown ? SHOWN : HIDDEN, scale: 0.9 }, { clipPath: SHOWN, scale: 1, duration: 0.45, ease: 'power2.out' }, 0);
       tl.to(logo, { yPercent: -30, duration: 0.32, ease: 'power2.in' }, 0.4);
     }
-    if (status) tl.to(status, { clipPath: 'inset(0% 0% 0% 100%)', x: 16, duration: 0.3, ease: 'power2.in' }, 0.34);
     if (bar) tl.to(bar, { scaleX: 0, transformOrigin: '100% 50%', duration: 0.3, ease: 'power2.in' }, 0.4);
     tl.to(curtain, { yPercent: -100, duration: 0.55, ease: 'power4.inOut' }, 0.42);
+    tl.call(stopWatchingWorld, [], 0.42); // from here on the hero is in sight: a world drawn now comes in with its wipe
     tl.call(openGate, [], 0.42); // the camera starts down as the curtain starts up
     // each line of the copy rises out of a slot (a clip wipe that opens downwards while it moves up): no fade (S14)
     tl.fromTo(
@@ -140,60 +160,30 @@ export function playIntro(): void {
       { clipPath: 'inset(-12% -8% -12% -8%)', y: 0, duration: 0.5, stagger: 0.08 },
       0.5,
     );
-    if (!waiting) {
-      // Whatever time is left until the hard cap, the sequence fits in it (it only ever speeds up).
-      const left = (HARD_CAP - (performance.now() - state.t0)) / 1000;
-      tl.timeScale(Math.max(1, tl.duration() / Math.max(0.3, left)));
-    }
+    // Whatever time is left until the hard cap, the sequence fits in it (it only ever speeds up).
+    const left = (HARD_CAP - (performance.now() - state.t0)) / 1000;
+    tl.timeScale(Math.max(1, tl.duration() / Math.max(0.3, left)));
     return tl;
   };
   const finish = () => play().progress(1);
   running.add(finish);
 
-  if (!waiting) {
-    // No 3D to wait for: the bar fills like a loader while the logo decodes, then the curtain lifts.
-    if (fill) gsap.fromTo(fill, { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: 'power2.inOut' });
-    // The logo is the first beat: give it a short, bounded moment to decode, so the copy still lands inside the cap.
-    const wait = logoShown || !logo ? 0 : Math.max(0, Math.min(400, HARD_CAP - elapsed - 850));
-    if (!wait) play();
-    else void Promise.race([logo!.decode().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, wait))]).then(play);
-    return;
-  }
-
-  // Loading screen of the 3D world: the bar and the count follow its real progress until it is ready or off.
-  if (status) status.hidden = false;
-  if (logo && !logoShown) {
-    void logo
-      .decode()
-      .catch(() => undefined)
-      .then(() => {
-        if (!tl) gsap.to(logo, { clipPath: SHOWN, duration: 0.45, ease: 'power2.out' });
-      });
-  }
-  const fillTo = fill ? gsap.quickTo(fill, 'scaleX', { duration: 0.6, ease: 'power2.out' }) : () => {};
-  if (fill) gsap.set(fill, { scaleX: worldStatus().progress });
-  const show = ({ phase, progress }: WorldStatus) => {
-    fillTo(progress);
-    if (percent) percent.textContent = `${Math.round(progress * 100)}%`;
-    if (phase === 'ready') {
-      // the hero's wipe to the 3D plaza happens out of sight, under the curtain: the curtain uncovers the 3D at once
-      withoutHeroWipe(() => {});
-      if (fill) gsap.to(fill, { scaleX: 1, duration: 0.25, ease: 'power2.out', overwrite: true });
-      play().delay(0.25);
-    } else if (phase === 'off') {
-      play();
-    }
-  };
-  unsubscribe = onWorldStatus(show);
-  show(worldStatus());
-  capTimer = window.setTimeout(play, Math.max(0, CURTAIN_CAP - elapsed));
+  // The bar is the page under the curtain loading: it eases towards full while the fonts and the logo come in, fills
+  // when they are there, and the curtain leaves.
+  const wait = READY_CAP - elapsed;
+  if (fill) gsap.fromTo(fill, { scaleX: 0 }, { scaleX: 0.85, duration: Math.max(0.3, wait / 1000), ease: 'power2.out' });
+  void pageReady(logo, wait).then(() => {
+    if (tl) return;
+    if (fill) gsap.to(fill, { scaleX: 1, duration: 0.2, ease: 'power2.out', overwrite: true });
+    play();
+  });
 }
 
 /**
  * Camera part of the intro, for the 3D flight. When the descent should play (motion allowed, page still at its top,
  * no user input yet, world ready inside the window) it sets `target.lift = 1` and returns the function that starts
- * the descent (as soon as the load curtain starts to lift, if it is still up); otherwise it returns null and the camera
- * starts on the stop pose.
+ * the descent (at once, or as soon as the load curtain starts to lift if it is still up); otherwise it returns null
+ * and the camera starts on the stop pose.
  */
 export function prepareDescent(target: { lift: number }): (() => void) | null {
   if (!motionOK() || skipped || scrollY > 2 || location.hash || performance.now() > DESCENT_WINDOW) return null;
