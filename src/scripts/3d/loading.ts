@@ -10,8 +10,9 @@
  *  - `<html>` has `.world-on` while the world is loading or mounted: the hero then shows its loading state instead of
  *    the painted plaza (src/styles/world.css), so the page never shows a picture that the 3D one replaces moments later.
  *    The inline script in BaseLayout sets it before the first paint when the browser has WebGL 2 at all, and drops it
- *    again at DOMContentLoaded (the page's module scripts have all run by then) unless the runtime claimed it
- *    (`__plIntro.world`): a page whose scripts never run keeps the painted plaza
+ *    again at DOMContentLoaded (the page's module scripts have all run by then) or after 3 s (a module script still on
+ *    its way holds DOMContentLoaded back), unless the runtime claimed it (`__plIntro.world`) by then: a page whose
+ *    scripts never run (or never arrive) keeps the painted plaza; a runtime that arrives later takes it over again
  *  - `pageFonts`: the page's own font families, which the curtain waits for and the world's downloads let go first
  */
 export type WorldPhase = 'idle' | 'loading' | 'ready' | 'off';

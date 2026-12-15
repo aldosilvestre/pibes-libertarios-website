@@ -41,7 +41,8 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
       removed. Without JS or with reduced motion the page shows at once.
       The script also marks `.world-on` when the browser has WebGL 2 at all, so the hero shows its loading state instead
       of the painted plaza from the first paint (src/scripts/3d/loading.ts confirms or drops it; when the page's module
-      scripts have run without a confirmation, the painted plaza comes back).
+      scripts have run without a confirmation, or 3 s have passed without one while they are still on their way, the
+      painted plaza comes back).
     -->
     <div class="intro-curtain" hidden aria-hidden="true">
       <img src={plLogo.src} width={plLogo.width} height={plLogo.height} alt="" />
@@ -52,16 +53,21 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site).href : un
         var html = document.documentElement;
         var curtain = document.currentScript && document.currentScript.previousElementSibling;
         var state = (window.__plIntro = { t0: performance.now(), owned: false, world: false });
-        if ('WebGL2RenderingContext' in window) html.classList.add('world-on');
+        var unclaimed = function () {
+          if (!state.world) html.classList.remove('world-on');
+        };
+        if ('WebGL2RenderingContext' in window) {
+          html.classList.add('world-on');
+          // a module script that never arrives also holds DOMContentLoaded back: the plaza must not wait for it
+          setTimeout(unclaimed, 3000);
+        }
         if (curtain && !location.hash && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
           curtain.hidden = false;
           curtain.addEventListener('animationend', function (event) {
             if (event.target === curtain && !state.owned) curtain.remove();
           });
         }
-        document.addEventListener('DOMContentLoaded', function () {
-          if (!state.world) html.classList.remove('world-on');
-        });
+        document.addEventListener('DOMContentLoaded', unclaimed);
       })();
     </script>
     <a class="skip" href="#contenido">Saltar al contenido</a>

@@ -113,10 +113,13 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
   const cityReady = createCity(ctx.tier, ctx.renderer, stopView(0));
   const serpentReady = createSerpentStop(ctx.tier, environment, anisotropy, nextTask);
   // The lion's panel is the longest job: with a second worker it is computed meanwhile (after the first view's jobs).
+  // It is the world's until the lion's builder takes it (then the builder's): `dispose` frees it if it was never taken.
   let lionReady = workerSlots() > 1 ? createLionStop(ctx.tier, lionAnisotropy) : null;
-  // the first view's promises are awaited in order below: a failure of one surfaces there; the lion's is caught here so
-  // a failure before it is awaited (later) is not reported twice
-  lionReady?.catch(() => {});
+  // the first view's promises are awaited in order below: a failure of one surfaces there, to the caller. Each is also
+  // handled now, so one that fails while an earlier one is still awaited (or after an earlier failure ended the build,
+  // when it is never awaited) is not reported as unhandled; the lion's is awaited later, if at all
+  const started: Array<Promise<unknown> | null> = [terrainReady, skyReady, cityReady, serpentReady, lionReady];
+  for (const ready of started) ready?.catch(() => {});
 
   // The valles' poplars and river and the scattered cardones show from the plaza already (over and between the roofs).
   scene.add(createValley(ctx.tier));
@@ -203,7 +206,10 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
       return moment.group;
     },
     lion: async () => {
-      const stop = await (lionReady ??= createLionStop(ctx.tier, lionAnisotropy));
+      const ready = lionReady ?? createLionStop(ctx.tier, lionAnisotropy);
+      lionReady = null; // the builder's now: `build` frees the mesh if the world goes meanwhile, the map is freed here
+      const stop = await ready;
+      if (disposed) stop.dispose();
       stop.mesh.name = 'pl-lion';
       lion = stop;
       return stop.mesh;
@@ -412,6 +418,15 @@ export const createWorld: SceneFactory = async (ctx): Promise<SceneHandle> => {
       serpent.dispose();
       city.dispose();
       lion?.dispose();
+      // the lion computed ahead that its builder never took: freed once it arrives
+      void lionReady?.then(
+        (stop) => {
+          stop.mesh.traverse(disposeObject);
+          stop.dispose();
+        },
+        () => {},
+      );
+      lionReady = null;
       environment?.dispose();
       releaseWorkers();
     },

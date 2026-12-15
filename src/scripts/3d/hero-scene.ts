@@ -814,6 +814,8 @@ export async function createSerpentStop(tier: Tier, envMap: Texture | null, anis
   const group = new Group();
   // the base's maps are baked in the build worker meanwhile
   const plinthReady = createPlinth(tier, Math.min(high ? 8 : 2, anisotropy));
+  // awaited later: mark it handled now so a failed job is not reported as an unhandled rejection meanwhile
+  plinthReady.catch(() => {});
 
   const { curve, neckStart } = bodyCurve();
   const samples = high ? 600 : 280;

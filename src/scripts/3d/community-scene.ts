@@ -283,6 +283,9 @@ export async function createCampStop(
   // the maps' pixels are baked in the build worker while the rest is put together
   const barkReady = barkMapsAsync(high ? 256 : 128, aniso, true);
   const stoneReady = stoneMapsAsync(high ? 128 : 64, aniso, true);
+  // awaited later: mark them handled now so a failed job is not reported as an unhandled rejection meanwhile
+  barkReady.catch(() => {});
+  stoneReady.catch(() => {});
   const base = heightAt(CAMP.x, CAMP.z);
   const group = new Group();
   group.position.set(CAMP.x, base, CAMP.z);

@@ -52,8 +52,8 @@ export function nextTask(): Promise<void> {
 /** Main-thread pause between slices of a job (fallback only). */
 const pause = nextTask;
 
-function spawn(): Slot[] {
-  const list: Slot[] = [];
+/** Starts the pool's workers into `list`, each as soon as it exists (a later one that cannot start leaves them there). */
+function spawn(list: Slot[]): void {
   for (let i = 0; i < POOL; i++) {
     const worker = new Worker(new URL('./build.worker.ts', import.meta.url), { type: 'module', name: 'pl-world-build' });
     const slot: Slot = { worker, job: null };
@@ -73,7 +73,6 @@ function spawn(): Slot[] {
     worker.onmessageerror = () => fail();
     list.push(slot);
   }
-  return list;
 }
 
 /** Workers are unusable: every job still waiting (or running in one) moves to the main thread. */
@@ -94,9 +93,9 @@ function dispatch(): void {
   }
   if (!slots) {
     try {
-      slots = spawn();
+      spawn((slots = []));
     } catch {
-      fail();
+      fail(); // also ends the workers started before the one that failed
       return;
     }
   }

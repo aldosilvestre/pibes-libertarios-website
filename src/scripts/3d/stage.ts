@@ -256,7 +256,10 @@ export class Stage {
   /** Camera state of the last drawn frame, and whether the last tick drew nothing (on-demand rung). */
   private drawnView = NaN;
   private idle = false;
-  /** Whether the last frame was drawn because the picture moved (not at the rest cadence). */
+  /**
+   * Whether the last frame was drawn because the picture moved (not at the rest cadence); false again once a tick keeps
+   * the last frame because nothing moves (on-demand rung, preparations under way).
+   */
   private wasMoving = false;
   /** The scene asked for a frame (`StageTools.invalidate`). */
   private forced = false;
@@ -594,6 +597,7 @@ export class Stage {
     const moving = this.forced || view !== this.drawnView || !!this.handle?.animating?.();
     if (!moving && (this.fps < 0 || this.warming > 0)) {
       this.idle = true;
+      this.wasMoving = false; // at rest (`atRest`), though no frame is drawn
       return;
     }
     const rate = moving ? cap : Math.min(cap || REST_FPS, REST_FPS);
