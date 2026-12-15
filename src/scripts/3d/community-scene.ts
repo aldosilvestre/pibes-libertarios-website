@@ -7,7 +7,8 @@
  *    strength follows the atmosphere's `fire` value so it is off during the rest of the flight
  *  - tepee of logs burnt black towards the fire with glowing cracks in the char, three sitting logs with bark and
  *    sawn end grain, a ring of split boulders and a bed of embers; one instanced draw call per kind
- *  - bark and stone surfaces are procedural maps (`./moments/textures`), a warm pool of light lies on the ground
+ *  - bark and stone surfaces are procedural maps (`./moments/textures`, baked in the build worker), a warm pool of
+ *    light lies on the ground
  *  - the flag reuses the wave patch of the old hero cloth: vertex displacement inside a MeshLambertMaterial,
  *    texture rasterized from `public/sprites/gadsden.svg` plus the lettering
  *  - tier 'low' (phones): a third of the particles, no smoke, smaller flag texture and maps, fewer segments
@@ -39,7 +40,7 @@ import {
 } from 'three';
 import { CAMP, heightAt } from './field';
 import { gadsdenMarkup, loadSvgImage } from './gadsden';
-import { barkMaps, stoneMaps } from './moments/textures';
+import { barkMapsAsync, stoneMapsAsync } from './moments/textures';
 import { meshHeightAt } from './terrain';
 import { createNoise, createRandom } from './noise';
 import type { Tier } from './runtime';
@@ -255,11 +256,33 @@ function createFlag(texture: CanvasTexture, high: boolean): { group: Group; unif
   return { group, uniforms };
 }
 
+/** The fire's flicker at `time` (light, glow and embers follow it). */
+export const fireFlicker = (time: number): number => 0.84 + 0.1 * Math.sin(time * 9.1) + 0.06 * Math.sin(time * 15.7 + 1.3);
+
+/** Strength of the fire's light at full fire (× the flicker). */
+export const FIRE_LIGHT = 150;
+
+/**
+ * The fire's light, where the camp puts it (1.2 above the ground at the fire). The world adds it to the scene with the
+ * first frame, off (intensity 0): a light added later would recompile every lit material.
+ */
+export function createFireLight(): PointLight {
+  const light = new PointLight(0xff7a2a, 0, 46, 2);
+  light.position.set(CAMP.x, heightAt(CAMP.x, CAMP.z) + 1.2, CAMP.z);
+  return light;
+}
+
+/** `light`: the fire's light (`createFireLight`), already in the scene. Without one the camp adds its own. */
 export async function createCampStop(
   tier: Tier,
   maxAnisotropy: number,
+  fireLight?: PointLight,
 ): Promise<StopObject & { light: PointLight; setFire(amount: number, time: number, haze?: number): void }> {
   const high = tier === 'high';
+  const aniso = Math.min(high ? 8 : 2, maxAnisotropy);
+  // the maps' pixels are baked in the build worker while the rest is put together
+  const barkReady = barkMapsAsync(high ? 256 : 128, aniso, true);
+  const stoneReady = stoneMapsAsync(high ? 128 : 64, aniso, true);
   const base = heightAt(CAMP.x, CAMP.z);
   const group = new Group();
   group.position.set(CAMP.x, base, CAMP.z);
@@ -306,13 +329,17 @@ export async function createCampStop(
   if (smoke) particles.add(smoke);
   group.add(particles);
 
-  const light = new PointLight(0xff7a2a, 0, 46, 2);
-  light.position.y = 1.2;
-  group.add(light);
+  const light =
+    fireLight ??
+    (() => {
+      const own = new PointLight(0xff7a2a, 0, 46, 2);
+      own.position.y = 1.2;
+      group.add(own);
+      return own;
+    })();
 
   // --- logs, stones, sitting logs, embers --------------------------------------------------------------------
-  const aniso = Math.min(high ? 8 : 2, maxAnisotropy);
-  const bark = barkMaps(high ? 256 : 128, aniso);
+  const bark = await barkReady;
   const emberUniforms = { uFire: { value: 0 }, uEmberTime: { value: 0 } };
   const dummy = new Object3D();
   // Tepee: every log leans its top towards the centre (rotation about the tangent axis); burnt towards the fire.
@@ -340,7 +367,7 @@ export async function createCampStop(
   group.add(benches);
 
   // Ring of fire stones: irregular, split boulders with a grained, pitted surface.
-  const stone = stoneMaps(high ? 128 : 64, aniso);
+  const stone = await stoneReady;
   const stones = new InstancedMesh(boulderGeometry(high ? 2 : 1, 71), new MeshStandardMaterial({ map: stone.map, normalMap: stone.normal, roughness: 0.88 }), 16);
   const tone = new Color();
   for (let i = 0; i < 16; i++) {
@@ -390,8 +417,8 @@ export async function createCampStop(
    */
   const setFire = (amount: number, time: number, haze = 1) => {
     fire = amount;
-    const flicker = 0.84 + 0.1 * Math.sin(time * 9.1) + 0.06 * Math.sin(time * 15.7 + 1.3);
-    light.intensity = amount * 150 * flicker;
+    const flicker = fireFlicker(time);
+    light.intensity = amount * FIRE_LIGHT * flicker;
     const seen = amount * haze;
     (halo.material as ShaderMaterial).uniforms.uStrength.value = seen * (0.85 + 0.15 * flicker);
     for (const material of flameUniforms) material.uniforms.uStrength.value = seen;

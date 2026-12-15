@@ -28,8 +28,9 @@ import {
 import { Sky } from 'three/addons/objects/Sky.js';
 import type { AtmosphereState } from './atmosphere';
 import { SUN_HORIZONTAL } from './atmosphere';
-import { createNoise, createRandom, smoothstep } from './noise';
+import { createRandom, smoothstep } from './noise';
 import type { Tier } from './runtime';
+import { runJob } from './workers/client';
 
 /** Vertex stage shared by the layers: place the dome around the camera and pin it to the far plane. */
 const DOME_VERTEX = /* glsl */ `
@@ -129,34 +130,9 @@ const CLOUD_FRAGMENT = /* glsl */ `
   }
 `;
 
-/** Seamlessly tiling fractal value noise, baked once on the CPU (the only texture of the sky). */
-function createCloudNoise(size: number): DataTexture {
-  const noise = createNoise(97);
-  const data = new Uint8Array(size * size * 4);
-  const octaves = [4, 8, 16, 32];
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      let v = 0;
-      let amp = 0.5;
-      for (const period of octaves) {
-        // wrap by blending the noise with its own shifted copy so the texture tiles
-        const fx = (x / size) * period;
-        const fy = (y / size) * period;
-        const wx = fx / period;
-        const wy = fy / period;
-        const a = noise(fx, fy);
-        const b = noise(fx - period, fy);
-        const c = noise(fx, fy - period);
-        const d = noise(fx - period, fy - period);
-        v += amp * (a * (1 - wx) * (1 - wy) + b * wx * (1 - wy) + c * (1 - wx) * wy + d * wx * wy);
-        amp *= 0.5;
-      }
-      const o = (y * size + x) * 4;
-      const value = Math.max(0, Math.min(255, Math.round((v * 0.5 + 0.5) * 255)));
-      data[o] = data[o + 1] = data[o + 2] = value;
-      data[o + 3] = 255;
-    }
-  }
+/** Seamlessly tiling fractal value noise (the only texture of the sky), baked by the build worker (`./workers/maps`). */
+async function createCloudNoise(size: number): Promise<DataTexture> {
+  const data = await runJob('clouds', size);
   const texture = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
   texture.wrapS = texture.wrapT = RepeatWrapping;
   texture.minFilter = texture.magFilter = LinearFilter;
@@ -175,7 +151,9 @@ export interface SkyRig {
   setPixelRatio(ratio: number): void;
 }
 
-export function createSky(tier: Tier): SkyRig {
+export async function createSky(tier: Tier): Promise<SkyRig> {
+  // the cloud noise is the one slow part: asked for first, it is baked off the main thread while the rest is set up
+  const cloudNoise = createCloudNoise(tier === 'high' ? 256 : 128);
   const group = new Group();
   const sunDirection = new Vector3();
 
@@ -259,7 +237,7 @@ export function createSky(tier: Tier): SkyRig {
     vertexShader: DOME_VERTEX,
     fragmentShader: CLOUD_FRAGMENT,
     uniforms: {
-      tNoise: { value: createCloudNoise(tier === 'high' ? 256 : 128) },
+      tNoise: { value: await cloudNoise },
       uSun: { value: sunDirection },
       uLit: { value: new Color() },
       uShade: { value: new Color() },
