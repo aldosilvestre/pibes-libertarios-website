@@ -7,8 +7,12 @@
  * S9 rules: the stylesheet never hides anything; every hidden "from" state below is set by JS inside `whenMotion`, so
  * without JS the page is complete and with reduced motion `gsap.matchMedia()` never runs (or reverts) the setup and
  * the page stays static and visible. Word splitting only wraps words in inline-blocks, so the text does not reflow.
+ *
+ * SplitText is loaded on first use (`loadSplitText`, odd/tasks/load-time.md S5): a title whose reveal is set up before
+ * it arrives waits hidden behind the same clip its words will rise out of, and is split once it is there, its timeline
+ * picking up where the reveal has got to (if it never arrives, the title rises out of the clip whole).
  */
-import { gsap, MOTION_OK, ScrollTrigger, SplitText } from '../gsap';
+import { gsap, loadSplitText, MOTION_OK, ScrollTrigger, splitTextLoaded, type SplitTextPlugin } from '../gsap';
 import { watchLayout } from './refresh';
 
 export const EASE_OUT = 'power3.out';
@@ -49,8 +53,43 @@ export function handBack(...targets: Targets[]): () => void {
  * its own words. Build it inside `whenMotion` so the split is reverted with the rest.
  */
 export function wordsIn(title: HTMLElement): gsap.core.Timeline {
-  const split = SplitText.create(title, { type: 'words', wordsClass: 'split-word' });
   const tl = gsap.timeline();
+  const ready = splitTextLoaded();
+  if (ready) {
+    addWords(tl, title, ready);
+    return tl;
+  }
+  // SplitText is on its way: meanwhile the title waits behind the clip (and rises out of it whole if it never comes)
+  const context = gsap.context(); // the `whenMotion` setup this runs in: the split joins it, so a revert undoes it
+  const words = (title.textContent ?? '').trim().split(/\s+/).length;
+  tl.fromTo(
+    title,
+    { clipPath: CLIPPED },
+    { clipPath: OPEN, duration: 0.8 + WORD_STAGGER * Math.max(0, words - 1), ease: EASE_OUT, clearProps: 'clipPath' },
+    0,
+  );
+  loadSplitText().then(
+    (plugin) => {
+      if (context?.isReverted) return;
+      const swap = () => {
+        // the words take over from the whole-title clip, at the point the reveal has reached (start, middle or end)
+        const progress = tl.progress();
+        tl.clear();
+        gsap.set(title, { clearProps: 'clipPath' });
+        addWords(tl, title, plugin);
+        if (progress > 0) tl.progress(progress);
+      };
+      if (context) context.add(swap);
+      else swap();
+    },
+    () => {}, // no SplitText: the title keeps its whole-title wipe
+  );
+  return tl;
+}
+
+/** The word-by-word rise of `title` and its highlight sweeps, added to `tl`. */
+function addWords(tl: gsap.core.Timeline, title: HTMLElement, plugin: SplitTextPlugin): void {
+  const split = plugin.create(title, { type: 'words', wordsClass: 'split-word' });
   tl.fromTo(
     split.words,
     { yPercent: 55, clipPath: CLIPPED },
@@ -78,7 +117,6 @@ export function wordsIn(title: HTMLElement): gsap.core.Timeline {
       first * WORD_STAGGER + 0.15,
     );
   }
-  return tl;
 }
 
 /** Items rise out of a clip wipe one after the other; `clearProps` hands transform/clip back to the stylesheet once they land. */
