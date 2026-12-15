@@ -19,10 +19,13 @@
  */
 import { BufferAttribute, BufferGeometry, Color, Mesh, MeshLambertMaterial, Vector2, Vector3, type Texture } from 'three';
 import type { Tier } from './runtime';
-import { heightAt, river, RIVER_WIDTH, zonesAt, type Zones } from './field';
-import { smoothstep } from './noise';
+import { heightAt } from './field';
+import { runJob } from './workers/client';
+import { TERRAIN, terrainSegments } from './workers/terrain-grid';
 
-export const TERRAIN = { x0: -400, z0: -450, size: 640 } as const;
+// The grid itself (heights, normals, places, baked occlusion) is built off the main thread (`./workers/terrain-grid`).
+export { gridOcclusion } from './workers/grid';
+export { TERRAIN };
 
 /**
  * Shared GLSL for rock: hash, value noise and the albedo / bump of Salta stone.
@@ -443,40 +446,11 @@ export function createRockMaterial(options: RockOptions): MeshLambertMaterial {
 }
 
 /**
- * Ambient occlusion of a regular height grid (`nx` × `nz` samples, `cell` apart): for every sample, how high the
- * surroundings rise around it (mean sine of the elevation angle towards 8 directions at each radius, in cells).
- * 1 = open, lower = enclosed. Build time only.
- */
-export function gridOcclusion(heights: Float32Array, nx: number, nz: number, cell: number, radii: number[]): Float32Array {
-  const out = new Float32Array(nx * nz);
-  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]];
-  const samples = dirs.length * radii.length;
-  for (let j = 0; j < nz; j++) {
-    for (let i = 0; i < nx; i++) {
-      const h0 = heights[j * nx + i];
-      let occlusion = 0;
-      for (const r of radii) {
-        for (const [dx, dz] of dirs) {
-          const x = Math.min(nx - 1, Math.max(0, Math.round(i + dx * r)));
-          const z = Math.min(nz - 1, Math.max(0, Math.round(j + dz * r)));
-          const rise = (heights[z * nx + x] - h0) / (r * cell);
-          if (rise > 0) occlusion += rise / Math.sqrt(1 + rise * rise);
-        }
-      }
-      out[j * nx + i] = Math.max(0, 1 - (occlusion / samples) * 1.6);
-    }
-  }
-  return out;
-}
-
-const segmentsFor = (tier: Tier) => (tier === 'high' ? 210 : 110);
-
-/**
  * Height of the terrain MESH at (x, z): the triangulated grid, not the smooth `heightAt` it samples, so decals laid
  * on the ground (the camp's glow) sit exactly on what is drawn.
  */
 export function meshHeightAt(x: number, z: number, tier: Tier): number {
-  const segments = segmentsFor(tier);
+  const segments = terrainSegments(tier);
   const cell = TERRAIN.size / segments;
   const fx = (x - TERRAIN.x0) / cell;
   const fz = (z - TERRAIN.z0) / cell;
@@ -490,70 +464,23 @@ export function meshHeightAt(x: number, z: number, tier: Tier): number {
   return at(1, 1) + (at(0, 1) - at(1, 1)) * (1 - tx) + (at(1, 0) - at(1, 1)) * (1 - tz);
 }
 
-/** Lets the browser paint between chunks of the terrain build. */
-const yieldToBrowser = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
+/** The terrain mesh; its grid is computed by the build worker (`./workers/terrain-grid`). */
 export async function createTerrain(tier: Tier): Promise<Mesh> {
   const high = tier === 'high';
-  const segments = segmentsFor(tier);
-  const n = segments + 1;
-  const cell = TERRAIN.size / segments;
-  // one sample more on every side, so every vertex gets central differences for its normal
-  const m = n + 2;
-  const grid = new Float32Array(m * m);
-  const positions = new Float32Array(n * n * 3);
-  const normals = new Float32Array(n * n * 3);
-  const heights = new Float32Array(n * n);
-  const zone = new Float32Array(n * n * 3);
-  const zones: Zones = { city: 0, valley: 0, quebrada: 0, camp: 0 };
-
-  // heights (in chunks of rows, so the page keeps painting) and the places each vertex belongs to
-  for (let j = 0; j < m; j++) {
-    for (let i = 0; i < m; i++) grid[j * m + i] = heightAt(TERRAIN.x0 + (i - 1) * cell, TERRAIN.z0 + (j - 1) * cell);
-    if (j % 48 === 47) await yieldToBrowser();
-  }
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      const x = TERRAIN.x0 + i * cell;
-      const z = TERRAIN.z0 + j * cell;
-      const k = j * n + i;
-      const g = (j + 1) * m + i + 1;
-      const h = grid[g];
-      heights[k] = h;
-      positions.set([x, h, z], k * 3);
-      // central differences of the height function: smoother than face normals
-      const dx = grid[g + 1] - grid[g - 1];
-      const dz = grid[g + m] - grid[g - m];
-      const inv = 1 / Math.hypot(dx, 2 * cell, dz);
-      normals.set([-dx * inv, 2 * cell * inv, -dz * inv], k * 3);
-      zonesAt(x, z, zones);
-      const wet = 1 - smoothstep(RIVER_WIDTH - 1, RIVER_WIDTH + 12, river(x, z).dist);
-      zone.set([zones.valley, zones.quebrada, wet], k * 3);
-    }
-    if (j % 64 === 63) await yieldToBrowser();
-  }
-  const index = new Uint32Array(segments * segments * 6);
-  let k = 0;
-  for (let j = 0; j < segments; j++) {
-    for (let i = 0; i < segments; i++) {
-      const a = j * n + i;
-      const b = a + 1;
-      const c = a + n;
-      const d = c + 1;
-      index.set([a, c, b, b, c, d], k);
-      k += 6;
-    }
-  }
-
+  // The material first, before the grid's wait: materials made earlier are drawn earlier (three sorts opaque draws by
+  // material id), and where two surfaces meet at the same depth the one drawn last shows. The terrain's must come
+  // before those of the things standing on it (cardones, scrub), as when the whole world was built in one go.
+  const material = createRockMaterial({ bump: high ? 4 : 3, low: !high, ao: true, ledges: true, zone: 'vertex' });
+  const grid = await runJob('terrain', tier);
   const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
-  geometry.setAttribute('aZone', new BufferAttribute(zone, 3));
-  geometry.setAttribute('aAO', new BufferAttribute(gridOcclusion(heights, n, n, cell, high ? [1, 2, 4] : [1, 2]), 1));
-  geometry.setIndex(new BufferAttribute(index, 1));
+  geometry.setAttribute('position', new BufferAttribute(grid.positions, 3));
+  geometry.setAttribute('normal', new BufferAttribute(grid.normals, 3));
+  geometry.setAttribute('aZone', new BufferAttribute(grid.zone, 3));
+  geometry.setAttribute('aAO', new BufferAttribute(grid.ao, 1));
+  geometry.setIndex(new BufferAttribute(grid.index, 1));
   geometry.computeBoundingSphere();
 
-  const mesh = new Mesh(geometry, createRockMaterial({ bump: high ? 4 : 3, low: !high, ao: true, ledges: true, zone: 'vertex' }));
+  const mesh = new Mesh(geometry, material);
   mesh.receiveShadow = high;
   mesh.castShadow = high;
   return mesh;

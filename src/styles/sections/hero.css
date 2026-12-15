@@ -146,7 +146,7 @@
 }
 
 /* Loading state of the picture area while the 3D world loads (Hero.astro; shown and wiped away by world.css under
-   `.world-on`): the PL logo over the world's real progress, the same as the load curtain's. Decorative (aria-hidden). */
+   `.world-on`): the PL logo over the world's real progress, with the load curtain's bar. Decorative (aria-hidden). */
 .hero-load {
   position: absolute;
   inset: 0;
@@ -176,8 +176,7 @@
   transform: scaleX(0);
 }
 /* "Cargando… 42%": light on ink ≥ 13:1, the count in yellow ≥ 15:1 */
-.hero-load-status,
-.intro-status {
+.hero-load-status {
   display: flex;
   gap: .7em;
   margin: 0;
@@ -187,16 +186,18 @@
   text-transform: uppercase;
   color: var(--on-dark);
 }
-.hero-load-pct,
-.intro-pct { min-width: 4ch; color: var(--yellow); font-variant-numeric: tabular-nums; }
+.hero-load-pct { min-width: 4ch; color: var(--yellow); font-variant-numeric: tabular-nums; }
 @media (max-width: 560px) {
   .hero-load { gap: 14px; }
   .hero-load-status { font-size: 11px; }
 }
 
-/* Load intro curtain (BaseLayout + src/scripts/motion/intro.ts): ink screen with the PL logo over a yellow bar, which
-   is the 3D world's real progress while it loads (with the "Cargando…" line under it).
-   Hidden in the HTML; only the inline script shows it, and never without JS or with reduced motion. */
+/* Load intro curtain (BaseLayout + src/scripts/motion/intro.ts): ink screen with the PL logo over a yellow bar that
+   fills while the page under it gets ready (it never waits for the 3D world: odd/tasks/load-time.md S2).
+   Hidden in the HTML; only the inline script shows it, and never without JS or with reduced motion.
+   Its own exit: unless the intro script takes it over first (and drops this animation), it slides up 1.2 s after it
+   appeared (`AUTO_LEAVE` in intro.ts: keep both in step). A move, no fade, run by the compositor, so page scripts that
+   arrive late and keep the main thread busy never hold it up. */
 .intro-curtain {
   position: fixed;
   inset: 0;
@@ -206,11 +207,14 @@
   justify-items: center;
   gap: 26px;
   background: var(--ink);
+  animation: intro-leave .55s cubic-bezier(.76, 0, .24, 1) 1.2s forwards;
+}
+@keyframes intro-leave {
+  from { transform: translateY(0); }
+  to { transform: translateY(-100%); }
 }
 .intro-curtain[hidden] { display: none; }
 .intro-curtain img { width: min(52vw, 260px); height: auto; }
-.intro-status { margin-top: -8px; }
-.intro-status[hidden] { display: none; }
 @media (scripting: none), (prefers-reduced-motion: reduce) {
   .intro-curtain { display: none; }
 }

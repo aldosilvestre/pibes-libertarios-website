@@ -9,22 +9,34 @@
  *  - the loop runs on the GSAP ticker, after GSAP has updated the scroll scrub of the same frame, and only while the
  *    tab is visible and the canvas is not fully covered by opaque sections
  *  - `prefers-reduced-motion`: no loop; static frames, redrawn only when the scene reports a new view
- *  - quality tier → pixel ratio (with a pixel budget), frame cap, post-processing (bloom, MSAA) and shadows; then the
- *    measured interval between rendered frames walks a quality ladder down (and, with hysteresis, back up): pixel
+ *  - quality tier → pixel ratio (with a pixel budget), frame cap, post-processing (bloom, 2× MSAA) and shadows; then
+ *    the measured interval between rendered frames walks a quality ladder down (and, with hysteresis, back up): pixel
  *    ratio, bloom, shadows, and last an even lower frame cap that draws only while the camera moves or the scene
  *    reports a reaction still easing (`SceneHandle.animating`), so idle loops rest but the scene still answers input
+ *  - while neither the scroll flight, the intro nor a reaction moves the picture, only the scene's slow idle loops
+ *    change it (drift, flicker, twinkle, ripples): it is then drawn at `REST_FPS`, not at the display's rate
+ *  - before the first frame the scene's shader programs are compiled as the frames will use them (into the HDR target
+ *    on the high tier), in parallel where the driver can, then put to first use and the textures uploaded in short
+ *    tasks, so the mount does not stall the page; parts the scene adds later go through the same
+ *    (`StageTools.prepare`). Where the driver cannot compile in parallel and frames are being drawn, the stage waits for
+ *    the GPU (with a fence, without blocking, for at most `GPU_WAIT`) before and after the compile, and holds frames at
+ *    rest back meanwhile, so the first uses find their programs ready instead of stalling the page for them
+ *  - the cover section's offset is measured on layout refreshes and resizes, not on every scroll event
  *  - resize via ResizeObserver on the canvas, `dispose()` frees geometries, materials, textures and the context
  */
 import {
   ACESFilmicToneMapping,
   HalfFloatType,
   Timer,
+  UVMapping,
   Vector2,
   WebGLRenderer,
   WebGLRenderTarget,
+  type Material,
   type Object3D,
   type PerspectiveCamera,
   type Scene,
+  type Texture,
 } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -33,6 +45,25 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { gsap, ScrollTrigger } from '../motion/gsap';
 import { setWorldPhase, worldProgress } from './loading';
 import type { Tier } from './runtime';
+import { nextTask } from './workers/client';
+
+/** What the stage offers a scene that builds part of itself after the mount (`SceneHandle.mounted`). */
+export interface StageTools {
+  /**
+   * Compiles the shader programs `object` will be drawn with (as the stage draws them) and uploads its textures, a
+   * little at a time; add it to the scene once this resolves and no frame stalls on it. With a `variant`, the programs
+   * for the scene as `variant()` sets it up (it returns the undo, run right after the compile): a state the scene
+   * switches to later (three keeps each material's programs, so the switch then needs no compile).
+   */
+  prepare(object: Object3D, variant?: () => () => void): Promise<void>;
+  /**
+   * Resolves in the main thread's next idle time with the picture at rest, or in the next task when `urgent`; waiting
+   * ends early once `interrupt()` returns true (checked at every idle callback).
+   */
+  idle(urgent?: boolean, interrupt?: () => boolean): Promise<void>;
+  /** Something new is in the scene: the next frame is drawn even if nothing else changed. */
+  invalidate(): void;
+}
 
 export interface StageContext {
   tier: Tier;
@@ -69,6 +100,10 @@ export interface SceneHandle {
   animating?(): boolean;
   /** The stage lowered the quality (1: no post-processing, 2: also no shadows). */
   degrade?(level: number): void;
+  /** Called once, after the first frame is up and the world is mounted: the scene may build the rest of itself now. */
+  mounted?(tools: StageTools): void;
+  /** Debugging: the parts of the scene still to be built. */
+  pending?(): string[];
   /** Release what the scene registered outside the scene graph (listeners, URLs). */
   dispose?(): void;
 }
@@ -128,6 +163,30 @@ const ADAPT = {
 
 /** Fixed time used for the static (reduced motion) frame. */
 export const STATIC_TIME = 1.2;
+
+/** ScrollTrigger's scroll position: read fresh once per scroll event, shared with every other reader. */
+const scrollPosition = ScrollTrigger.getScrollFunc(window);
+
+/**
+ * Frame rate of the picture at rest (no scroll flight, intro or reaction moving it): the idle loops left (camera drift,
+ * flicker, twinkle, ripples) are slow and read the same at this rate. Rungs with a lower cap keep theirs.
+ */
+const REST_FPS = 30;
+
+/**
+ * Longest wait (ms) for the GPU to finish its queue before a preparation goes ahead anyway (then the first uses wait
+ * for the rest, as they would without the fence): a GPU that is that far behind is better caught up with at once.
+ */
+const GPU_WAIT = 2500;
+
+/** Longest wait (ms) for the picture to come to rest before idle-time work goes ahead anyway. */
+const REST_WAIT = 4000;
+
+/** Longest stretch (ms) of preparation work (first use of programs, uploads) run before handing the thread back. */
+const SLICE_MS = 8;
+
+/** Multisampling of the high tier's HDR target: 2× (4× cost twice the memory and fill for an edge hardly anyone sees). */
+const MSAA = 2;
 
 /** Share of the whole load done once the scene is built and once its shaders are compiled (see `./loading`). */
 const LOAD_STEPS = { built: 0.9, compiled: 0.98 } as const;
@@ -194,12 +253,55 @@ export class Stage {
   private fastFor = 0;
   private upgradedAt = -Infinity;
   private locked = false;
-  /** On-demand rung: camera state of the last drawn frame, and whether the last tick drew nothing. */
+  /** Camera state of the last drawn frame, and whether the last tick drew nothing (on-demand rung). */
   private drawnView = NaN;
   private idle = false;
+  /**
+   * Whether the last frame was drawn because the picture moved (not at the rest cadence); false again once a tick keeps
+   * the last frame because nothing moves (on-demand rung, preparations under way).
+   */
+  private wasMoving = false;
+  /** The scene asked for a frame (`StageTools.invalidate`). */
+  private forced = false;
+  /** Document offset (px) of the cover section's top; measured on layout refreshes and resizes. */
+  private coverTop = Infinity;
+  /** High tier: whether the programs for drawing without post-processing (straight to the canvas) are compiled. */
+  private canvasPrograms: 'none' | 'compiling' | 'ready' = 'none';
+  /**
+   * Preparations under way that wait for the driver (no parallel compile): frames at rest are held back meanwhile, so
+   * each first use waits for its compile only, not behind frames queued on the GPU too.
+   */
+  private warming = 0;
+  /** The first frame is up (the world is mounted). */
+  private mounted = false;
+  private readonly tools: StageTools = {
+    prepare: (object, variant) => this.prepare(object, undefined, variant),
+    idle: (urgent = false, interrupt) =>
+      new Promise<void>((resolve) => {
+        if (urgent || typeof requestIdleCallback !== 'function') {
+          void nextTask().then(resolve);
+          return;
+        }
+        // an idle moment with the picture at rest (not during the intro's descent or a flight), within reason
+        const since = performance.now();
+        const wait = () =>
+          requestIdleCallback(
+            () => {
+              if (this.disposed || this.atRest() || interrupt?.() || performance.now() - since > REST_WAIT) resolve();
+              else wait();
+            },
+            { timeout: 400 },
+          );
+        wait();
+      }),
+    invalidate: () => this.invalidate(),
+  };
 
   private readonly onTick = (): void => this.tick();
-  private readonly onRefresh = (): void => this.onScroll();
+  private readonly onRefresh = (): void => {
+    this.measureCover();
+    this.onScroll();
+  };
 
   constructor(private readonly opts: StageOptions) {
     this.ladder = TIERS[opts.tier].steps;
@@ -270,12 +372,13 @@ export class Stage {
     // After a ScrollTrigger refresh the stops may have moved: re-check the cover and redraw the static view.
     ScrollTrigger.addEventListener('refresh', this.onRefresh);
     this.cleanups.push(() => ScrollTrigger.removeEventListener('refresh', this.onRefresh));
+    this.measureCover();
     this.onScroll(false);
 
-    // Build the shader programs now so the first frames of the flight do not hitch (async where the driver can compile in parallel).
+    // Build the shader programs now, as the frames will use them, so neither the mount nor the first frames of the
+    // flight stall (in parallel where the driver can compile so), then the first use and the uploads, one per task.
     worldProgress(LOAD_STEPS.built);
-    if (ctx.renderer.extensions.has('KHR_parallel_shader_compile')) await ctx.renderer.compileAsync(this.handle.scene, this.handle.camera);
-    else ctx.renderer.compile(this.handle.scene, this.handle.camera);
+    await this.prepare(this.handle.scene, (share) => worldProgress(LOAD_STEPS.built + (LOAD_STEPS.compiled - LOAD_STEPS.built) * share));
     if (this.disposed) return;
     worldProgress(LOAD_STEPS.compiled);
     this.renderFrame(0, STATIC_TIME);
@@ -301,13 +404,140 @@ export class Stage {
       setStep: (step) => this.setStep(Math.max(0, Math.min(this.ladder.length - 1, Math.round(step)))),
     };
     this.sync();
+    this.mounted = true;
+    this.handle.mounted?.(this.tools);
+  }
+
+  /**
+   * Compiles the programs `object` is drawn with, into the target the frames use (the high tier's HDR target, where
+   * three applies neither tone mapping nor the output colour space: compiled for the canvas they would be other
+   * programs, built again on the first frame), waits for the driver to finish them without blocking where it can,
+   * then puts the programs to first use and uploads the textures in short slices. `progress`: share done, 0..1.
+   */
+  private async prepare(
+    object: Object3D,
+    progress?: (share: number) => void,
+    variant?: () => () => void,
+    /** Where the programs will draw: by default where the current rung draws (the HDR target or the canvas). */
+    into: WebGLRenderTarget | null = this.composer && this.level < 1 ? this.composer.readBuffer : null,
+  ): Promise<void> {
+    if (!this.handle || this.disposed) return;
+    // without the parallel compile extension the driver compiles as the programs are first used (below, in slices)
+    const parallel = this.compilesInParallel();
+    if (!parallel) this.warming++;
+    try {
+      await this.compileAndWarm(object, into, parallel, progress, variant);
+    } finally {
+      if (!parallel) this.warming--;
+    }
+  }
+
+  private async compileAndWarm(
+    object: Object3D,
+    target: WebGLRenderTarget | null,
+    parallel: boolean,
+    progress?: (share: number) => void,
+    variant?: () => () => void,
+  ): Promise<void> {
+    const { handle } = this;
+    const { renderer } = this.ctx;
+    if (!handle) return;
+    // Without parallel compile, the first use of a program waits for everything queued before it on the GPU. While the
+    // loop draws (frames in flight), wait for those without blocking (a fence), compile, then wait the same way for the
+    // compile. With no frames queued (before the first one, static frames) the first uses just wait for the compile.
+    const fenced = !parallel && this.mounted && this.looping;
+    if (fenced) await this.gpuDone();
+    if (this.disposed) return;
+    const previous = renderer.getRenderTarget();
+    // Switch only when needed: setRenderTarget(null) floors the canvas viewport (487 px for a 487.5 px buffer) while
+    // setSize rounds it (488 px), which would shift every edge on fractional-DPR phones.
+    if (target !== previous) renderer.setRenderTarget(target);
+    const undo = variant?.();
+    let compiled: Promise<unknown>;
+    // right after the compile (before any frame changes it) three holds each material's new program and its shader's
+    // uniforms (with those `onBeforeCompile` added): the programs to put to first use, the textures to upload
+    const programs = new Set<{ getUniforms(): unknown; getAttributes(): unknown }>();
+    const textures = new Set<Texture>();
+    try {
+      compiled = parallel ? renderer.compileAsync(object, handle.camera, handle.scene) : Promise.resolve(renderer.compile(object, handle.camera, handle.scene));
+      object.traverse((child) => {
+        for (const material of materialsOf(child)) {
+          const properties = renderer.properties.get(material) as { currentProgram?: { getUniforms(): unknown; getAttributes(): unknown }; uniforms?: Uniforms };
+          if (properties.currentProgram) programs.add(properties.currentProgram);
+          for (const texture of texturesOf(material, properties.uniforms)) textures.add(texture);
+        }
+      });
+    } finally {
+      undo?.();
+      if (target !== previous) renderer.setRenderTarget(previous);
+    }
+    await compiled;
+    if (fenced) await this.gpuDone();
+    if (this.disposed) return;
+    progress?.(0.5);
+
+    // the first use reads each program's status, uniforms and attributes back from the driver (waiting for it); then
+    // the uploads. In slices of a few ms, each its own task
+    const steps: Array<() => void> = [
+      ...[...programs].map((program) => () => {
+        program.getUniforms();
+        program.getAttributes();
+      }),
+      ...[...textures].map((texture) => () => renderer.initTexture(texture)),
+    ];
+    let slice = performance.now();
+    for (let i = 0; i < steps.length; i++) {
+      steps[i]();
+      progress?.(0.5 + (0.5 * (i + 1)) / steps.length);
+      if (performance.now() - slice > SLICE_MS) {
+        await nextTask();
+        if (this.disposed) return;
+        slice = performance.now();
+      }
+    }
+  }
+
+  /**
+   * Resolves once the GPU has done everything asked of it so far (a fence, polled between tasks: the main thread never
+   * waits on it), or after `GPU_WAIT` ms.
+   */
+  private async gpuDone(): Promise<void> {
+    const gl = this.ctx.renderer.getContext() as WebGL2RenderingContext;
+    const fence = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) return;
+    gl.flush();
+    const since = performance.now();
+    try {
+      // a zero timeout only asks (the status `getSyncParameter` reports is refreshed far less often)
+      while (!this.disposed && performance.now() - since < GPU_WAIT && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) {
+        await new Promise((resolve) => setTimeout(resolve, 8));
+      }
+    } finally {
+      if (!gl.isContextLost()) gl.deleteSync(fence);
+    }
+  }
+
+  /** True while the picture is not moving (or no loop runs: reduced motion, hidden tab, covered canvas). */
+  private atRest(): boolean {
+    return !this.looping || !this.wasMoving;
+  }
+
+  private compilesInParallel(): boolean {
+    return this.ctx.renderer.extensions.has('KHR_parallel_shader_compile');
+  }
+
+  /** The scene asked for a frame (it added something): drawn on the next tick, or now in the static mode. */
+  private invalidate(): void {
+    if (this.disposed) return;
+    this.forced = true;
+    if (!this.looping && this.ctx.reduced && !this.covered) requestAnimationFrame(() => this.renderFrame(0, STATIC_TIME, true));
   }
 
   /** High tier: HDR render target with MSAA → bloom → tone mapping. Low tier renders straight to the canvas. */
   private setupComposer(): void {
     const { handle, ctx } = this;
     if (!handle || ctx.tier !== 'high') return;
-    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
+    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: MSAA });
     const composer = new EffectComposer(ctx.renderer, target);
     composer.addPass(new RenderPass(handle.scene, handle.camera));
     this.bloomPass = new UnrealBloomPass(new Vector2(256, 256), 0.4, 0.6, 1);
@@ -335,9 +565,14 @@ export class Stage {
     if (!this.looping && !this.covered && this.ctx.reduced) this.renderFrame(0);
   }
 
-  private onScroll(sync = true): void {
+  /** Where the cover section starts in the document (re-read on layout refreshes and resizes, not per scroll). */
+  private measureCover(): void {
     const cover = this.opts.coverSelector ? document.querySelector(this.opts.coverSelector) : null;
-    const covered = !!cover && cover.getBoundingClientRect().top <= 0;
+    this.coverTop = cover ? cover.getBoundingClientRect().top + scrollY : Infinity;
+  }
+
+  private onScroll(sync = true): void {
+    const covered = scrollPosition() >= this.coverTop;
     if (covered !== this.covered) {
       this.covered = covered;
       if (sync) this.sync();
@@ -355,30 +590,35 @@ export class Stage {
     this.timer.update();
     this.sinceRender += this.timer.getDelta();
     const cap = Math.abs(this.fps);
-    if (cap && this.sinceRender < 1 / cap - 0.004) return;
-    // On demand: when neither the camera nor a reaction moves, the last frame stays.
-    const moved = this.fps >= 0 || this.viewMoved();
-    if (!moved && !this.handle?.animating?.()) {
+    // The picture moves when the scroll flight, the intro or the lens shift moved the view, a reaction is easing or the
+    // scene added something. At rest the on-demand rung keeps the last frame; the others draw the idle loops at the
+    // rest cadence (or their own lower cap).
+    const view = this.viewKey();
+    const moving = this.forced || view !== this.drawnView || !!this.handle?.animating?.();
+    if (!moving && (this.fps < 0 || this.warming > 0)) {
       this.idle = true;
+      this.wasMoving = false; // at rest (`atRest`), though no frame is drawn
       return;
     }
+    const rate = moving ? cap : Math.min(cap || REST_FPS, REST_FPS);
+    if (rate && this.sinceRender < 1 / rate - 0.004) return;
     const interval = this.sinceRender;
     this.sinceRender = 0;
     const resumed = this.idle;
     this.idle = false;
+    this.forced = false;
+    this.drawnView = view;
     // The first frame after an idle pause advances the scene by one frame, not by the whole pause (no jump)…
-    this.renderFrame(resumed ? Math.min(interval, 1 / cap) : interval, this.timer.getElapsed());
-    // … and it measures the pause, not the device.
-    if (!resumed && (this.fps >= 0 || interval <= ADAPT.maxSample)) this.adapt(interval);
+    this.renderFrame(resumed ? Math.min(interval, 1 / (cap || 60)) : interval, this.timer.getElapsed());
+    // … and it measures the pause, not the device. Frames at rest are measured against the rest cadence.
+    if (!resumed && (this.fps >= 0 || interval <= ADAPT.maxSample)) this.adapt(interval, moving && this.wasMoving ? this.target : Math.max(this.target, 1 / REST_FPS));
+    this.wasMoving = moving;
   }
 
-  /** True when the scroll flight, the intro descent or the narrow lens shift moved the view since the last on-demand frame. */
-  private viewMoved(): boolean {
+  /** The scroll flight's stop coordinate, the intro's lift and the narrow lens shift, folded into one number. */
+  private viewKey(): number {
     const flight = this.handle?.flight;
-    const view = (flight?.cursor?.s ?? 0) + 10 * (flight?.intro?.lift ?? 0) + 100 * (flight?.lens?.shift ?? 0);
-    if (view === this.drawnView) return false;
-    this.drawnView = view;
-    return true;
+    return (flight?.cursor?.s ?? 0) + 10 * (flight?.intro?.lift ?? 0) + 100 * (flight?.lens?.shift ?? 0);
   }
 
   private renderFrame(dt: number, time = STATIC_TIME, force = false): void {
@@ -408,14 +648,15 @@ export class Stage {
    * for `degradeAfter` seconds steps the ladder down (pixel ratio, then bloom, shadows, frame cap); steady headroom for
    * `upgradeAfter` seconds steps it back up one rung, unless that already led straight back down once.
    */
-  private adapt(interval: number): void {
+  private adapt(interval: number, period = this.target): void {
     const now = this.timer.getElapsed();
     if (this.settle > 0 && now < this.settleUntil) {
       this.settle--;
       return;
     }
     this.settle = 0;
-    const sample = Math.min(interval, ADAPT.maxSample);
+    // a frame meant to come every `period` seconds, scaled to the rung's target
+    const sample = Math.min(interval, ADAPT.maxSample) * (this.target / period);
     this.average = this.average ? this.average + (sample - this.average) * ADAPT.smoothing : sample;
     if (this.average > this.target * ADAPT.slow) {
       this.slowFor += sample;
@@ -453,6 +694,20 @@ export class Stage {
 
   private setStep(step: number): void {
     const [dpr, level, fps] = this.ladder[step];
+    // The first rung without post-processing draws straight to the canvas, with other programs (tone mapping and the
+    // output colour space in them): they are compiled first, off the frame, and the rung applied once they are ready.
+    if (level >= 1 && this.level < 1 && this.composer && this.canvasPrograms !== 'ready' && this.handle && this.mounted) {
+      if (this.canvasPrograms === 'none') {
+        this.canvasPrograms = 'compiling';
+        void this.prepare(this.handle.scene, undefined, undefined, null)
+          .catch(() => {}) // compiled on first use then, as before
+          .then(() => {
+            this.canvasPrograms = 'ready';
+            if (!this.disposed && this.level < 1) this.setStep(Math.max(step, this.step));
+          });
+      }
+      return;
+    }
     this.step = step;
     this.fps = fps;
     this.target = 1 / (Math.abs(fps) || 60);
@@ -490,6 +745,7 @@ export class Stage {
   private resize(): void {
     if (this.disposed || !this.handle) return;
     this.measure();
+    this.measureCover();
     this.handle.resize(this.width, this.height, this.pixelRatio);
     this.settle = ADAPT.settle; // reallocated targets: the next frames are not representative
     this.settleUntil = this.timer.getElapsed() + ADAPT.settleTime;
@@ -521,6 +777,28 @@ export class Stage {
     this.handle?.scene.traverse(disposeObject);
     this.handle = undefined;
   }
+}
+
+function materialsOf(object: Object3D): Material[] {
+  const material = (object as Object3D & { material?: Material | Material[] }).material;
+  return Array.isArray(material) ? material : material ? [material] : [];
+}
+
+type Uniforms = Record<string, { value?: unknown } | undefined>;
+
+/**
+ * The 2D image textures a material samples, to upload before its first frame: its maps, its own uniforms' and those of
+ * its compiled shader (`shader`: what `onBeforeCompile` added).
+ */
+function texturesOf(material: Material, shader?: Uniforms): Texture[] {
+  const out: Texture[] = [];
+  const add = (value: unknown) => {
+    const texture = value as (Texture & { isRenderTargetTexture?: boolean; isCubeTexture?: boolean }) | null | undefined;
+    if (texture?.isTexture && !texture.isRenderTargetTexture && !texture.isCubeTexture && texture.mapping === UVMapping && texture.image && !out.includes(texture)) out.push(texture);
+  };
+  Object.values(material).forEach(add);
+  for (const uniforms of [(material as Material & { uniforms?: Uniforms }).uniforms, shader]) if (uniforms) Object.values(uniforms).forEach((u) => add(u?.value));
+  return out;
 }
 
 /** Frees the GPU resources owned by one object (geometry, material and its textures). */

@@ -5,7 +5,7 @@
   justify-content: space-between;
   align-items: end;
   gap: 40px;
-  margin-bottom: 20px;
+  margin-bottom: 40px;
 }
 .team-head h2 {
   margin-top: 18px;
@@ -15,15 +15,6 @@
   text-transform: uppercase;
 }
 .team-head p { max-width: 400px; font-size: 18px; line-height: 1.6; color: var(--muted); }
-.team-note {
-  display: inline-block;
-  margin: 0 0 40px;
-  padding: 8px 14px;
-  border: 2px dashed var(--ink);
-  border-radius: 10px;
-  font-size: 14px;
-  background: var(--soft);
-}
 
 .members {
   list-style: none;

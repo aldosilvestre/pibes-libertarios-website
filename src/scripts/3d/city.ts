@@ -8,8 +8,11 @@
  *    monument, palms, lapachos, lamps) just behind the serpent. Each layer is an arc of a vertical cylinder centred on
  *    the hero eye: seen from there the painting is exactly as drawn, and while the flight turns round near the eye it
  *    stays face on (a flat card would show its edge). The painted bases sink a little into the pavement
- *  - images: the files the static hero already shows (`.hero-plaza img`, fingerprinted by Astro, so mostly cached).
- *    High tier: full size with anisotropic filtering; low tier: the half-size variants. They are uploaded
+ *  - images: the files the static hero's own `<img>` elements (`.hero-plaza img`) picked for the screen (half,
+ *    three-quarter or full size): the city waits for each one to load there and then reads the same URL, which the
+ *    browser serves from its memory cache, so it never downloads a second copy (odd/tasks/load-time.md S4). Not the
+ *    `<img>` itself: with `srcset` its natural size is the density-corrected one, not the file's, and WebGL would
+ *    allocate the texture at the wrong size. High tier: anisotropic filtering. They are uploaded
  *    premultiplied, so the mipmaps never bleed the black behind the cut-outs into dark fringes, and the shader takes the
  *    alpha back out and decodes sRGB itself (hence `NoColorSpace` on the textures) before the light is applied
  *  - light: every layer takes some of the sun's warmth and the atmosphere's haze (more with depth), both read from the
@@ -172,14 +175,24 @@ export interface City {
   dispose(): void;
 }
 
-/** Image URL per layer, from the static hero's `<img>` elements (the same fingerprinted files). */
-function sources(high: boolean): Map<LayerId, string> {
-  const out = new Map<LayerId, string>();
+/** The static hero's `<img>` per layer (src/components/Hero.astro). */
+function heroImages(): Map<LayerId, HTMLImageElement> {
+  const out = new Map<LayerId, HTMLImageElement>();
   for (const img of document.querySelectorAll<HTMLImageElement>('.hero-plaza img[data-layer]')) {
-    const url = (high ? img.dataset.tex : img.dataset.texLow) || img.dataset.tex;
-    if (url) out.set(img.dataset.layer as LayerId, url);
+    out.set(img.dataset.layer as LayerId, img);
   }
   return out;
+}
+
+/** Resolves with the file the hero's `<img>` loaded (its `currentSrc`), once it is there; null if it failed. */
+function heroFile(img: HTMLImageElement): Promise<string | null> {
+  img.loading = 'eager'; // a lazy layer the page has not asked for yet (opened further down) loads now
+  const file = () => (img.naturalWidth > 0 && img.currentSrc ? img.currentSrc : null);
+  if (img.complete) return Promise.resolve(file());
+  return new Promise((resolve) => {
+    img.addEventListener('load', () => resolve(file()), { once: true });
+    img.addEventListener('error', () => resolve(null), { once: true });
+  });
 }
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
@@ -320,11 +333,11 @@ export async function createCity(tier: Tier, renderer: WebGLRenderer, view: Stop
   group.add(pavement);
 
   // --- painted layers ---------------------------------------------------------------------------------------------
-  const urls = sources(high);
+  const hero = heroImages();
   const images = await Promise.all(
     LAYERS.map(({ id }) => {
-      const url = urls.get(id);
-      return url ? loadImage(url) : Promise.resolve(null);
+      const img = hero.get(id);
+      return img ? heroFile(img).then((url) => (url ? loadImage(url) : null)) : Promise.resolve(null);
     }),
   );
   const light = { value: new Color(1, 1, 1) };

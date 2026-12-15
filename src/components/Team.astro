@@ -2,8 +2,6 @@
 // "Quiénes somos": flip cards. Members (currently EXAMPLE placeholders) live in src/data/members.ts.
 import { members } from '../data/members';
 import { withBase } from '../lib/url';
-
-const hasExamples = members.some((m) => m.example);
 ---
 
 <section class="team" id="quienes" aria-labelledby="quienes-title">
@@ -15,13 +13,6 @@ const hasExamples = members.some((m) => m.example);
       </div>
       <p>Estudiantes y laburantes que se juntan a leer, debatir y crear contenido. Tocá una tarjeta para conocerlos.</p>
     </div>
-    {
-      hasExamples && (
-        <p class="team-note" role="note">
-          Integrantes de ejemplo: reemplazar por nombres, roles y fotos reales de quienes aceptaron aparecer.
-        </p>
-      )
-    }
     <ul class="members">
       {
         members.map((member) => (
@@ -76,7 +67,7 @@ const hasExamples = members.some((m) => m.example);
   const head = section?.querySelector<HTMLElement>('.team-head');
   whenMotion((context) => {
     const lead = [head?.querySelector('.tag')];
-    const rest = [head?.querySelector(':scope > p'), section?.querySelector('.team-note')];
+    const rest = [head?.querySelector(':scope > p')];
     if (head) playOnEnter(headIn({ lead, title: head.querySelector<HTMLElement>('h2'), rest }), head);
     batchIn(items, context, { y: 40, stagger: 0.09 });
     return handBack(...lead, ...rest, items);

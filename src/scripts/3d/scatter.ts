@@ -159,7 +159,8 @@ function scrubGeometry(lumps: number, detail: number, seed: number): BufferGeome
   return geometry;
 }
 
-export function createScatter(tier: Tier): Group {
+/** `pause` hands the main thread back between the steps of the build (geometry, cardones, scrub). */
+export async function createScatter(tier: Tier, pause: () => Promise<void> | void = () => {}): Promise<Group> {
   const high = tier === 'high';
   const group = new Group();
   const random = createRandom(13);
@@ -180,6 +181,7 @@ export function createScatter(tier: Tier): Group {
   const scrubCount = high ? 640 : 240;
   const scrub = new InstancedMesh(scrubGeometry(2, high ? 1 : 0, 17), new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }), scrubCount);
 
+  await pause();
   const zones: Zones = { city: 0, valley: 0, quebrada: 0, camp: 0 };
   /**
    * Random spot on gentle, low ground that keeps clear of the places the camera lingers, the river and the valles'
@@ -217,8 +219,10 @@ export function createScatter(tier: Tier): Group {
     }
     mesh.castShadow = high;
     group.add(mesh);
+    await pause();
   }
   for (let i = 0; i < scrubCount; i++) {
+    if (i % 160 === 159) await pause();
     const { x, y, z, valley } = spot(44);
     dummy.position.set(x, y - 0.1, z);
     dummy.rotation.set(0, random() * Math.PI * 2, 0);

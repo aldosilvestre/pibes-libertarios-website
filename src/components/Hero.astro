@@ -3,11 +3,13 @@
 // The plaza is five painted layers (sky and cerro San Bernardo, Catedral, colonial facades, Cabildo, the square with
 // the Arenales monument) stacked in CSS, so the page opens on it without WebGL or JS (and falls back to it if 3D fails).
 // With motion allowed the layers drift apart a little with the pointer and the scroll; with reduced motion they stay.
-// With WebGL the same images become planes in the 3D scene (src/scripts/3d/city.ts reads `data-tex` / `data-tex-low`)
-// and the painted composition is not shown at all (odd/tasks/mobile-polish.md S1): while the 3D world loads
-// (`.world-on`) the picture area shows a loading state instead (ink, the PL logo and the world's real progress, the
-// same as the load curtain's), which is wiped away once the 3D plaza is drawn (`.has-3d`, src/styles/world.css). It is
-// only seen when the curtain is not up (reduced motion, a skipped or capped curtain). The painted plaza comes back if
+// With WebGL the files these <img> elements picked become planes in the 3D scene (src/scripts/3d/city.ts reads each
+// one's `currentSrc` once it has loaded here, so nothing is downloaded twice: odd/tasks/load-time.md S4) and the
+// painted composition is not shown at all (odd/tasks/mobile-polish.md S1): while the 3D world loads (`.world-on`) the
+// picture area shows a loading
+// state instead (ink, the PL logo and the world's real progress), which is wiped away once the 3D plaza is drawn
+// (`.has-3d`, src/styles/world.css). The load curtain no longer waits for the world (odd/tasks/load-time.md S2), so
+// this is what the hero shows from the curtain's exit until the 3D plaza comes in. The painted plaza comes back if
 // the world fails or WebGL is lost.
 // The load intro (curtain in BaseLayout, src/scripts/motion/intro.ts) staggers the copy in; it is never hidden by CSS.
 import { getImage } from 'astro:assets';
@@ -43,7 +45,6 @@ const layers = await Promise.all(
       priority,
       width: image.width,
       height: image.height,
-      full: image.src,
       half: half.src,
       srcset: `${half.src} ${half.attributes.width}w, ${threeQuarter.src} ${threeQuarter.attributes.width}w, ${image.src} ${image.width}w`,
       // phones never fetch the full size (a dense screen still gets the three-quarter one)
@@ -80,8 +81,6 @@ const layers = await Promise.all(
               decoding="async"
               data-layer={layer.key}
               data-depth={layer.depth}
-              data-tex={layer.full}
-              data-tex-low={layer.half}
             />
           </picture>
         ))

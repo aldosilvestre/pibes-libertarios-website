@@ -15,6 +15,8 @@
  *  - the base: two dressed octagonal steps of warm stone and a soft contact shadow under the coil (the only grounding
  *    on the low tier, which has no shadow maps)
  *  - tier 'low' (phones): fewer rings and segments, smaller maps, no reflections, no shadows
+ *  - build: in steps with a pause between them (the canvases are drawn on the main thread; the normal maps and the
+ *    base's stone maps are computed in the build worker), so the page keeps painting while the serpent is made
  */
 import {
   BufferAttribute,
@@ -43,7 +45,7 @@ import {
 } from 'three';
 import type { MomentFrame } from './moments/logo';
 import { SCENE_PARS, SKIN_LIGHT, sceneUniforms } from './moments/shared';
-import { heightFromCanvas, normalMapFromHeight, stoneMaps } from './moments/textures';
+import { heightFromCanvas, normalMapFromHeightAsync, stoneMapsAsync } from './moments/textures';
 import { createRandom, lerp, smoothstep } from './noise';
 import type { Tier } from './runtime';
 
@@ -58,13 +60,17 @@ export interface StopObject {
 /** Height of the serpent's stone base above the pavement (the serpent's group origin is its top). */
 export const PLINTH_HEIGHT = 1.15;
 
+/** Hands the main thread back between two steps of the build. */
+export type Pause = () => Promise<void>;
+const yieldToBrowser: Pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 /**
  * The serpent's base: two octagonal steps of dressed, warm stone (the colour of the monument's pedestal) and a soft
  * contact shadow, everything below the group origin (the top of the base).
  */
-function createPlinth(tier: Tier, anisotropy: number): { meshes: Mesh[]; dispose(): void } {
+async function createPlinth(tier: Tier, anisotropy: number): Promise<{ meshes: Mesh[]; dispose(): void }> {
   const high = tier === 'high';
-  const maps = stoneMaps(high ? 256 : 128, anisotropy);
+  const maps = await stoneMapsAsync(high ? 256 : 128, anisotropy);
   maps.map.repeat.set(3, 1);
   maps.normal.repeat.set(3, 1);
   // a warm bounce (emissive from the same map) like the pavement's: the low sun only grazes it
@@ -123,7 +129,7 @@ const make = (canvas: HTMLCanvasElement, anisotropy: number) => {
  * Body skin, tiling along the body (v) and round it (u, dorsal line at u = 0.5).
  * In the canvas, up = towards the head; scale tips point down (towards the tail) and overlap the row below.
  */
-function createSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; normal: Texture } {
+async function createSkin(tier: Tier, anisotropy: number, pause: Pause): Promise<{ map: CanvasTexture; normal: Texture }> {
   const W = tier === 'high' ? 640 : 320;
   const H = (W * 5) / 8;
   const cw = W / COLS;
@@ -176,6 +182,8 @@ function createSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; norma
     }
   }
 
+  await pause();
+
   // --- scales: colour shading and height, in overlap order (lowest row first, so each tip covers the row below) ----
   b.fillStyle = '#181818';
   b.fillRect(0, 0, W, H);
@@ -197,7 +205,13 @@ function createSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; norma
     ctx.bezierCurveTo(x - cw * 0.52 * k, y + ch * 0.32 * k, x - cw * 0.64 * k, y - ch * 0.5 * k, x, y - ch * 0.62 * k);
     ctx.closePath();
   };
+  let drawn = 0;
   for (const [x, y, jitter] of scales) {
+    // a pause every few hundred scales; reading a pixel first makes the canvas draw what it has queued
+    if (++drawn % 240 === 0) {
+      b.getImageData(0, 0, 1, 1);
+      await pause();
+    }
     // colour: shade at the base (tucked under the scale above), lit tip, dark rim at the free edge
     scaleShape(g, x, y);
     const shade = g.createLinearGradient(x, y - ch * 0.62, x, y + ch * 0.8);
@@ -235,6 +249,9 @@ function createSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; norma
     b.stroke();
   }
 
+  b.getImageData(0, 0, 1, 1);
+  await pause();
+
   // --- ventral scutes: wide plates across the belly, each overlapping the next towards the tail ---------------------
   const bw = BELLY * W;
   for (let r = ROWS; r >= -1; r--) {
@@ -266,8 +283,9 @@ function createSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; norma
     }
   }
 
+  await pause();
   const heights = heightFromCanvas(height);
-  return { map: make(color, anisotropy), normal: normalMapFromHeight(heights, W, H, 1.7 * (W / 640), true, anisotropy) };
+  return { map: make(color, anisotropy), normal: await normalMapFromHeightAsync(heights, W, H, 1.7 * (W / 640), true, anisotropy) };
 }
 
 /* ── Head ───────────────────────────────────────────────────────────────────────────────────────────────────── */
@@ -370,7 +388,7 @@ function headGeometry(tier: Tier): BufferGeometry {
 }
 
 /** Head scales, in head UV space (x = u, canvas top = snout). Colour and height drawn from the same shapes. */
-function createHeadSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; normal: Texture } {
+async function createHeadSkin(tier: Tier, anisotropy: number, pause: Pause): Promise<{ map: CanvasTexture; normal: Texture }> {
   const S = tier === 'high' ? 512 : 256;
   const color = document.createElement('canvas');
   const height = document.createElement('canvas');
@@ -439,6 +457,8 @@ function createHeadSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; n
 
   // throat: small gular scales
   for (let t = 0.04; t < 0.9; t += 0.034) for (let uR = 0.01; uR < MOUTH - 0.03; uR += 0.024) for (const u of mirrored(uR + (random() - 0.5) * 0.004)) plate(u, t + (random() - 0.5) * 0.008, 0.028, 0.044, '#efe2b0');
+  b.getImageData(0, 0, 1, 1);
+  await pause();
   // crown and temples: small, keeled, tightly packed scales; they stop at the snout plates
   for (let t = 0.03; t < 0.76; t += 0.03) {
     const row = Math.round(t / 0.03) % 2;
@@ -448,6 +468,8 @@ function createHeadSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; n
       for (const u of mirrored(Math.min(0.5, uR + jitter))) plate(u, t + (random() - 0.5) * 0.008, 0.026, 0.05, random() > 0.5 ? '#e9bd18' : '#dfb215', true);
     }
   }
+  b.getImageData(0, 0, 1, 1);
+  await pause();
   // loreal and preocular scales between the eye and the snout, on the side of the head
   for (let t = 0.6; t < 0.92; t += 0.045) for (let uR = MOUTH + 0.03; uR < 0.33; uR += 0.026) for (const u of mirrored(uR)) plate(u, t, 0.03, 0.055, '#e8bd1a');
   for (const u of mirrored(BROW.uR + 0.01)) plate(u, BROW.t, 0.07, 0.15, '#eec51c'); // supraocular shields
@@ -494,8 +516,9 @@ function createHeadSkin(tier: Tier, anisotropy: number): { map: CanvasTexture; n
       ctx.fill();
     }
   }
+  await pause();
   const heights = heightFromCanvas(height);
-  return { map: make(color, anisotropy), normal: normalMapFromHeight(heights, S, S, 1.4 * (S / 512), true, anisotropy) };
+  return { map: make(color, anisotropy), normal: await normalMapFromHeightAsync(heights, S, S, 1.4 * (S / 512), true, anisotropy) };
 }
 
 /** Amber iris with radial fibres and a vertical slit pupil, centred on the sphere's +z (u = 0.25, v = 0.5). */
@@ -786,10 +809,13 @@ export interface SerpentStop extends StopObject {
   dispose(): void;
 }
 
-export function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy = 1): SerpentStop {
+export async function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy = 1, pause: Pause = yieldToBrowser): Promise<SerpentStop> {
   const high = tier === 'high';
   const group = new Group();
-  const plinth = createPlinth(tier, Math.min(high ? 8 : 2, anisotropy));
+  // the base's maps are baked in the build worker meanwhile
+  const plinthReady = createPlinth(tier, Math.min(high ? 8 : 2, anisotropy));
+  // awaited later: mark it handled now so a failed job is not reported as an unhandled rejection meanwhile
+  plinthReady.catch(() => {});
 
   const { curve, neckStart } = bodyCurve();
   const samples = high ? 600 : 280;
@@ -825,11 +851,15 @@ export function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy
   const splitS = split / samples;
 
   const aniso = Math.min(high ? 8 : 2, anisotropy);
-  const skin = createSkin(tier, aniso);
+  await pause();
+  const skin = await createSkin(tier, aniso, pause);
+  await pause();
+  const headSkin = await createHeadSkin(tier, aniso, pause);
+  await pause();
   const coilUniforms = { uCoil: { value: 0 }, uCoilTime: { value: 0 } };
   const coilMaterial = skinMaterial(skin, envMap, coilUniforms, true);
   const neckMaterial = skinMaterial(skin, envMap, coilUniforms, false);
-  const headMaterial = skinMaterial(createHeadSkin(tier, aniso), envMap, coilUniforms, false);
+  const headMaterial = skinMaterial(headSkin, envMap, coilUniforms, false);
   const iris = createIris();
   const eyeMaterial = high
     ? new MeshPhysicalMaterial({ map: iris, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03, envMap, envMapIntensity: 1.6 })
@@ -875,6 +905,7 @@ export function createSerpentStop(tier: Tier, envMap: Texture | null, anisotropy
   rattle.translateY(-0.02);
 
   // The group origin is the top of the base (placed in the plaza by `world.ts`).
+  const plinth = await plinthReady;
   group.add(coil, neckPivot, rattle, ...plinth.meshes);
 
   // --- reactions ---------------------------------------------------------------------------------------------

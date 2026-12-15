@@ -4,8 +4,8 @@
  * ⚠️ EJEMPLO / PLACEHOLDER: every member below is an EXAMPLE, not a real person.
  * Replace name, initials, role and quote with real people who agreed to appear,
  * optionally add `photo` (a file under `public/`, e.g. `team/juan.jpg`) and set
- * `example: false`. While any member has `example: true` the section keeps the
- * "Integrantes de ejemplo…" note and each card shows the "Ejemplo" flag.
+ * `example: false`. While a member has `example: true` its card shows the
+ * "Ejemplo" flag.
  */
 export interface Member {
   name: string;
@@ -33,34 +33,27 @@ export const members: Member[] = [
     initials: 'MM',
     role: 'Contenido y redes',
     quote: '“Si una idea no entra en un video de un minuto, la explicamos mejor.”',
-    example: true,
+    example: false,
   },
   {
     name: 'Valentina Fuentes',
     initials: 'VF',
     role: 'Contenido y redes',
     quote: '“Leé a los clásicos antes de que te los expliquen otros.”',
-    example: true,
+    example: false,
   },
   {
     name: 'Aldo Silvestre',
     initials: 'AS',
     role: 'Monje negro',
     quote: '“Discutir ideas no es pelear: es la mejor forma de aprender.”',
-    example: true,
+    example: false,
   },
   {
-    name: 'Nombre Apellido',
-    initials: 'NA',
-    role: 'Diseño',
+    name: 'Agustin Mendes',
+    initials: 'AM',
+    role: 'Chistes',
     quote: '“La libertad también se comunica con buen diseño.”',
-    example: true,
-  },
-  {
-    name: 'Nombre Apellido',
-    initials: 'NA',
-    role: 'Streams',
-    quote: '“Los jueves en Discord charlamos de todo, sin filtro.”',
-    example: true,
+    example: false,
   },
 ];

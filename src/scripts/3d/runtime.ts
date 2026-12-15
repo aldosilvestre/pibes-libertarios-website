@@ -5,26 +5,38 @@
  *
  * Without WebGL (or JS) nothing happens and the page stays exactly as the static design.
  *
- * The build starts as soon as the page has loaded and the browser is idle, also while the load curtain is up: the
- * curtain is the world's loading screen (odd/tasks/mobile-polish.md S1b) and shows its real progress, reported here,
- * by `./stage` and by `./world` through `./loading`. A build that makes no progress for `STALL` ms is given up on
- * (phase 'off': the curtain leaves and the painted plaza shows); if it still mounts later, the 3D plaza takes over.
+ * Start (odd/tasks/load-time.md S4): not after the `load` event plus idle time any more (`load` also waits for every
+ * image of the page), but as soon as the page itself is shown: the document parsed, its fonts in (the first screen
+ * needs them, the world's downloads must not compete with them) and a frame painted. Then three.js and the scene code
+ * download at once: the dynamic imports below go through Vite's preload helper, which adds a `<link rel=modulepreload>`
+ * for every chunk they need (three.js core, stage, world) at that moment, so they all download in parallel. The hero's
+ * images, which the city reuses, download alongside. The build's main-thread work waits for the load curtain's short
+ * exit (at most `CURTAIN_WAIT`), so its long steps never stall that animation.
+ *
+ * Its real progress, reported here, by `./stage` and by `./world` through `./loading`, shows in the hero's loading
+ * state. A build that makes no progress for `STALL` ms is given up on (phase 'off': the painted plaza shows); if it
+ * still mounts later, the 3D plaza takes over.
  */
-import { onWorldStatus, setWorldPhase, worldProgress } from './loading';
+import { onWorldStatus, pageFonts, setWorldPhase, worldProgress } from './loading';
 
 export type Tier = 'high' | 'low';
 
 /** Share of the whole load done after each step of the runtime (the stage and the world report the rest). */
 const LOAD_STEPS = {
-  /** WebGL is there: waiting for the page's own load and an idle moment. */
+  /** WebGL is there: waiting for the page itself to be shown. */
   start: 0.03,
-  idle: 0.08,
+  /** The page is shown: the downloads start. */
+  shown: 0.08,
   /** three.js and the scene code downloaded and parsed: the first of the two chunks, then both. */
   chunk: 0.15,
   chunks: 0.22,
 } as const;
 /** A build that makes no progress for this long (ms) is given up on: the static page stays. */
 const STALL = 20000;
+/** The page's fonts hold the world's downloads back this long (ms) at most. */
+const FONT_WAIT = 1500;
+/** The load curtain's exit holds the world's build back this long (ms) at most. */
+const CURTAIN_WAIT = 2500;
 
 let webgl: boolean | undefined;
 
@@ -48,12 +60,45 @@ export function pickTier(): Tier {
   return coarse || (memory !== undefined && memory <= 2) ? 'low' : 'high';
 }
 
-/** Waits for browser idle time after the load event so the three.js download never competes with the first paint. */
-function whenIdle(): Promise<void> {
+/**
+ * Resolves once the page itself is shown: the document parsed (module scripts like this one run after that), its fonts
+ * loaded (at most `FONT_WAIT`) and a frame painted after that, so the three.js download never competes with them.
+ */
+function whenShown(): Promise<void> {
+  const parsed =
+    document.readyState === 'loading'
+      ? new Promise<void>((resolve) => addEventListener('DOMContentLoaded', () => resolve(), { once: true }))
+      : Promise.resolve();
+  return parsed
+    .then(() => pageFonts(FONT_WAIT))
+    .then(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => setTimeout(resolve, 0)); // just after the next paint
+          setTimeout(resolve, 250); // a hidden tab paints no frames
+        }),
+    );
+}
+
+/**
+ * Resolves once the load curtain is gone (or when it was never shown), `CURTAIN_WAIT` ms from now at the latest: its
+ * exit animates on the main thread, where the build's long steps would stall it.
+ */
+function whenCurtainGone(): Promise<void> {
   return new Promise((resolve) => {
-    const go = () => ('requestIdleCallback' in window ? requestIdleCallback(() => resolve(), { timeout: 1500 }) : setTimeout(resolve, 200));
-    if (document.readyState === 'complete') go();
-    else addEventListener('load', go, { once: true });
+    const curtain = document.querySelector<HTMLElement>('.intro-curtain');
+    const parent = curtain?.parentNode;
+    if (!curtain || !parent || curtain.hidden) return resolve();
+    const done = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      resolve();
+    };
+    const observer = new MutationObserver(() => {
+      if (!curtain.isConnected) done();
+    });
+    observer.observe(parent, { childList: true });
+    const timer = window.setTimeout(done, CURTAIN_WAIT);
   });
 }
 
@@ -81,12 +126,13 @@ export async function mountWorld(): Promise<void> {
   setWorldPhase('loading');
   worldProgress(LOAD_STEPS.start);
   const stopWatch = watchStall();
-  await whenIdle();
-  worldProgress(LOAD_STEPS.idle);
+  await whenShown();
+  worldProgress(LOAD_STEPS.shown);
   try {
     const arrived = <T>(module: T): T => (worldProgress(LOAD_STEPS.chunk), module);
     const [{ Stage }, { createWorld }] = await Promise.all([import('./stage').then(arrived), import('./world').then(arrived)]);
     worldProgress(LOAD_STEPS.chunks);
+    await whenCurtainGone();
     await new Stage({ name: 'world', tier: pickTier(), coverSelector: '.support' }).start(createWorld);
   } catch (error) {
     // The static page is still in place; just note why 3D is off.
